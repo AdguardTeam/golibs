@@ -36,8 +36,8 @@ func TestSystem_IsOpenWrt(t *testing.T) {
 	t.Parallel()
 
 	testCases := []struct {
-		path string
 		want assert.BoolAssertionFunc
+		path string
 	}{{
 		path: "/etc/os-release",
 		want: assert.True,
