@@ -8,16 +8,16 @@ import (
 	"github.com/AdguardTeam/golibs/netutil/arp"
 )
 
-// testARPOutput is sample output from arp -a on OpenBSD.
-const testARPOutput = `
+// testOutputARP is sample output from arp -a on OpenBSD.
+const testOutputARP = `
 Host        Ethernet Address  Netif Expire    Flags
-` + testInvalidIPv4Str + ` aa:bb:cc:dd:ee:ff   em0 permanent
-` + testOtherIPv4Str + `   12:34:56:78:910     em0 permanent
+` + testIPv4StrInvalid + ` aa:bb:cc:dd:ee:ff   em0 permanent
+` + testIPv4StrOther + `   12:34:56:78:910     em0 permanent
 ` + testIPv4Str + `   ab:cd:ef:ab:cd:ef   em0 19m56s
 ` + testIPv6Str + ` ef:cd:ab:ef:cd:ab   em0 permanent l
 `
 
-// testNeighbors contains the neighbors expected from [testARPOutput].
+// testNeighbors contains the neighbors expected from [testOutputARP].
 var testNeighbors = []*arp.Neighbor{{
 	IP:  testIPv4,
 	MAC: net.HardwareAddr{0xAB, 0xCD, 0xEF, 0xAB, 0xCD, 0xEF},

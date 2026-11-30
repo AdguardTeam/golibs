@@ -6,8 +6,8 @@ import (
 	"context"
 )
 
-// table queries ARP and returns resulting table.  On darwin and FreeBSD it runs
-// "arp -a -n" command.  If err is nil, t is not nil.
+// table queries ARP and returns resulting table.  On macOS and FreeBSD it runs
+// "arp -a -n" command.
 func (s *System) table(ctx context.Context) (t *Table, err error) {
 	// Use -n flag to avoid resolving the hostnames of the neighbors.  By
 	// default ARP attempts to resolve the hostnames via DNS.  See man 8
@@ -20,5 +20,5 @@ func (s *System) table(ctx context.Context) (t *Table, err error) {
 		return nil, err
 	}
 
-	return parseArp(ctx, s.logger, sc)
+	return s.parseArp(ctx, s.logger, sc)
 }

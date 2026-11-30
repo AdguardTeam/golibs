@@ -6,15 +6,25 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
-	"net"
-	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/AdguardTeam/golibs/errors"
 	"github.com/AdguardTeam/golibs/logutil/slogutil"
 	"github.com/AdguardTeam/golibs/stringutil"
+	"github.com/c2h5oh/datasize"
+)
+
+const (
+	// defaultLimit is the default limit for reading release file.
+	defaultLimit = int64(64 * datasize.KB)
+
+	// defaultARPFilePath is the default path to ARP cache file.
+	defaultARPFilePath = "/proc/net/arp"
 )
 
 // tableFunc represents the callback for querying Linux ARP.
@@ -25,10 +35,6 @@ type tableFunc func(ctx context.Context) (t *Table, err error)
 //   - Reading ARP cache.
 //   - Running "arp -a -n".
 //   - Runnig "ip neigh".
-//
-// If err is nil, t is not nil.
-//
-// TODO(f.setrakov): !! Support OpenWrt.
 func (s *System) table(ctx context.Context) (t *Table, err error) {
 	tableFuncs := []tableFunc{
 		s.tableFSys,
@@ -54,54 +60,45 @@ func (s *System) table(ctx context.Context) (t *Table, err error) {
 // tableFSys is a [tableFunc] that retrieves the network neighbors table from
 // the ARP cache file.
 func (s *System) tableFSys(ctx context.Context) (t *Table, err error) {
+	path := filepath.Join(s.rootPath, defaultARPFilePath)
+
 	var f fs.File
-	f, err = s.rootFS.Open(s.arpFilePath)
+	f, err = os.Open(path)
 	if err != nil {
-		return nil, fmt.Errorf("opening %q: %w", s.arpFilePath, err)
+		// Don't wrap the error as it's informative enough as is.
+		return nil, err
 	}
-	defer func() {
-		err = errors.WithDeferred(err, f.Close())
-	}()
+	defer func() { err = errors.WithDeferred(err, f.Close()) }()
 
 	sc := bufio.NewScanner(f)
 	if !sc.Scan() {
-		return &Table{}, nil
+		return nil, nil
 	} else if err = sc.Err(); err != nil {
 		return nil, fmt.Errorf("reading header: %w", err)
 	}
 
 	ns := make([]*Neighbor, 0)
 	for sc.Scan() {
-		n := parseNeighbor(sc.Text())
-		if n != nil {
-			ns = append(ns, n)
+		ln := sc.Text()
+
+		fields := stringutil.SplitTrimmed(ln, " ")
+		if len(fields) != 6 {
+			continue
 		}
+
+		var n *Neighbor
+		n, err = newNeighbor("", fields[0], fields[3])
+		if err != nil || n.IP.IsUnspecified() {
+			s.logger.DebugContext(ctx, "parsing arp cache", "line", ln, slogutil.KeyError, err)
+
+			continue
+
+		}
+
+		ns = append(ns, n)
 	}
 
 	return &Table{Neighbors: ns}, nil
-}
-
-// parseNeighbor parses line into *Neighbor.  If parsing failed n is nil.
-func parseNeighbor(line string) (n *Neighbor) {
-	fields := stringutil.SplitTrimmed(line, " ")
-	if len(fields) != 6 {
-		return nil
-	}
-
-	ip, err := netip.ParseAddr(fields[0])
-	if err != nil || ip.IsUnspecified() {
-		return nil
-	}
-
-	mac, err := net.ParseMAC(fields[3])
-	if err != nil {
-		return nil
-	}
-
-	return &Neighbor{
-		IP:  ip,
-		MAC: mac,
-	}
 }
 
 // tableARP is a [tableFunc] that retrieves the network neighbors table from
@@ -118,7 +115,11 @@ func (s *System) tableARP(ctx context.Context) (t *Table, err error) {
 		return nil, err
 	}
 
-	return parseArp(ctx, s.logger, sc)
+	if s.isOpenWrt(ctx) {
+		return s.parseArpOpenWrt(ctx, s.logger, sc)
+	}
+
+	return s.parseArp(ctx, s.logger, sc)
 }
 
 // tableIPNeigh is a [tableFunc] that retrieves the network neighbors table from
@@ -130,14 +131,18 @@ func (s *System) tableIPNeigh(ctx context.Context) (t *Table, err error) {
 		return nil, err
 	}
 
-	return parseIPNeigh(ctx, s.logger, sc)
+	return s.parseIPNeigh(ctx, s.logger, sc)
 }
 
 // parseIPNeigh parses the output of the "ip neigh" command on Linux.  l and sc
 // must not be nil.  The expected input format:
 //
 //	192.0.2.0 dev enp0s3 lladdr ab:cd:ef:ab:cd:ef REACHABLE
-func parseIPNeigh(ctx context.Context, l *slog.Logger, sc *bufio.Scanner) (t *Table, err error) {
+func (s *System) parseIPNeigh(
+	ctx context.Context,
+	l *slog.Logger,
+	sc *bufio.Scanner,
+) (t *Table, err error) {
 	ns := make([]*Neighbor, 0)
 	for sc.Scan() {
 		ln := sc.Text()
@@ -163,5 +168,112 @@ func parseIPNeigh(ctx context.Context, l *slog.Logger, sc *bufio.Scanner) (t *Ta
 		return nil, fmt.Errorf("scanning the output: %w", err)
 	}
 
+	// Return nil table on empty neighbors slice to satisfy [Interface] nilness
+	// contract.
+	if len(ns) == 0 {
+		return nil, nil
+	}
+
 	return &Table{Neighbors: ns}, nil
+}
+
+// parseArpOpenWrt parses the output of the "arp -a -n" command on OpenWrt.  The
+// expected input format:
+//
+//	IP address     HW type  Flags  HW address         Mask  Device
+//	192.0.2.0      0x1      0x2    5a:92:df:a9:7e:28  *     wan
+func (s *System) parseArpOpenWrt(
+	ctx context.Context,
+	l *slog.Logger,
+	sc *bufio.Scanner,
+) (t *Table, err error) {
+	// Skip the header.
+	if !sc.Scan() {
+		return nil, nil
+	}
+
+	ns := make([]*Neighbor, 0)
+	for sc.Scan() {
+		ln := sc.Text()
+
+		fields := strings.Fields(ln)
+		if len(fields) < 4 {
+			continue
+		}
+
+		var n *Neighbor
+		n, err = newNeighbor("", fields[0], fields[3])
+		if err != nil {
+			l.DebugContext(ctx, "parsing arp output", "line", ln, slogutil.KeyError, err)
+
+			continue
+		}
+
+		ns = append(ns, n)
+	}
+
+	err = sc.Err()
+	if err != nil {
+		return nil, fmt.Errorf("scanning the output: %w", err)
+	}
+
+	return &Table{Neighbors: ns}, nil
+}
+
+// isOpenWrt returns true if current OS is OpenWrt.  It looks for "OpenWrt"
+// substring entry in one of the possible release files:
+//   - /etc/os-release
+//   - /usr/lib/os-release
+//   - /etc/openwrt_release
+//
+// See https://www.freedesktop.org/software/systemd/man/latest/os-release.html.
+func (s *System) isOpenWrt(ctx context.Context) (ok bool) {
+	possibleReleasePaths := []string{
+		"/etc/os-release",
+		"/usr/lib/os-release",
+		"/etc/openwrt_release",
+	}
+
+	for _, path := range possibleReleasePaths {
+		if s.checkReleaseFile(ctx, filepath.Join(s.rootPath, path)) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// checkReleaseFile reports whether the file at path mentions OpenWrt.
+func (s *System) checkReleaseFile(ctx context.Context, path string) (ok bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		s.logger.DebugContext(ctx, "failed to open file", "path", path, slogutil.KeyError, err)
+
+		return false
+	}
+	defer func() {
+		err = f.Close()
+		if err != nil {
+			s.logger.DebugContext(ctx, "failed to close file", "path", path, slogutil.KeyError, err)
+		}
+	}()
+
+	info, err := f.Stat()
+	if err != nil || info.IsDir() {
+		return false
+	}
+
+	limitReader := io.LimitReader(f, defaultLimit)
+	data, err := io.ReadAll(limitReader)
+	if err != nil {
+		s.logger.DebugContext(
+			ctx,
+			"failed to read release file",
+			slogutil.KeyError, err,
+		)
+
+		return false
+	}
+
+	return stringutil.ContainsFold(string(data), "openwrt")
 }

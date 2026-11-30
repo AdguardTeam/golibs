@@ -13,30 +13,30 @@ import (
 	"github.com/AdguardTeam/golibs/netutil"
 )
 
-// Interface describes the interface for querying OS-specific ARP and obtaining
-// network neighbors table.
+// Interface describes the entity that retrieves ARP tables.
 type Interface interface {
-	// Table queries platform-specific ARP and returns the table of network
-	// neighbors.
+	// Table retrieves network neighbor table.  If ARP is empty, t and err are
+	// nil.  It must be safe for concurrent use.
 	Table(ctx context.Context) (t *Table, err error)
 }
 
-// Table contains snapshot of the network neighbors table.
+// Table is a snapshot of the ARP table.
 type Table struct {
-	// Neighbors is a slice of network neighbors.  All elements must not be nil.
+	// Neighbors is a slice of network neighbors.  All elements must not be nil
+	// and must be valid.
 	Neighbors []*Neighbor
 }
 
 // Neighbor represents single network neighbor reported by ARP.
 type Neighbor struct {
-	// Name is the hostname of the neighbor.  Empty name is valid since not each
-	// implementation of ARP is able to retrieve that.
+	// Name is the hostname of the neighbor.  It may be empty.
 	Name string
 
 	// IP contains the neighbor IP address.  It can be both IPv4 or IPv6.
 	IP netip.Addr
 
-	// MAC contains the neighbor MAC address.
+	// MAC contains the neighbor MAC address.  It must be valid according to
+	// [netutil.ValidateMAC].
 	MAC net.HardwareAddr
 }
 

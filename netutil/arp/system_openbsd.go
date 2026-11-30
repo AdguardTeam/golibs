@@ -13,7 +13,7 @@ import (
 )
 
 // table queries ARP and returns resulting table.  On OpenBSD it runs the
-// "arp -a -n" command.  If err is nil, t is not nil.
+// "arp -a -n" command.
 func (s *System) table(ctx context.Context) (t *Table, err error) {
 	// Use -n flag to avoid resolving the hostnames of the neighbors.  By
 	// default ARP attempts to resolve the hostnames via DNS.  See man 8
@@ -26,7 +26,7 @@ func (s *System) table(ctx context.Context) (t *Table, err error) {
 		return nil, err
 	}
 
-	return parseResult(ctx, s.logger, sc)
+	return s.parseResult(ctx, s.logger, sc)
 }
 
 // parseResult parses the output of the "arp -a -n" command on OpenBSD.  l and
@@ -34,10 +34,14 @@ func (s *System) table(ctx context.Context) (t *Table, err error) {
 //
 //	Host        Ethernet Address  Netif Expire    Flags
 //	192.0.2.0   ab:cd:ef:ab:cd:ef   em0 19m59s
-func parseResult(ctx context.Context, l *slog.Logger, sc *bufio.Scanner) (t *Table, err error) {
+func (s *System) parseResult(
+	ctx context.Context,
+	l *slog.Logger,
+	sc *bufio.Scanner,
+) (t *Table, err error) {
 	// Skip the header.
 	if !sc.Scan() {
-		return &Table{Neighbors: []*Neighbor{}}, nil
+		return nil, nil
 	}
 
 	ns := make([]*Neighbor, 0)

@@ -13,7 +13,7 @@ import (
 )
 
 // table queries ARP and returns resulting table.  On Windows it runs "arp /a"
-// command.  If err is nil, t is not nil.
+// command.
 func (s *System) table(ctx context.Context) (t *Table, err error) {
 	sc, err := s.execCmd(ctx, "arp", []string{"/a"})
 	if err != nil {
@@ -21,7 +21,7 @@ func (s *System) table(ctx context.Context) (t *Table, err error) {
 		return nil, err
 	}
 
-	return parseResult(ctx, s.logger, sc)
+	return s.parseResult(ctx, s.logger, sc)
 }
 
 // parseResult parses the output of the "arp /a" command on Windows.  sc must
@@ -31,7 +31,11 @@ func (s *System) table(ctx context.Context) (t *Table, err error) {
 //	  Internet Address      Physical Address      Type
 //	  192.0.2.1.            0a-00-27-00-00-00     dynamic
 //	  192.0.2.255.          ff-ff-ff-ff-ff-ff     static
-func parseResult(ctx context.Context, l *slog.Logger, sc *bufio.Scanner) (t *Table, err error) {
+func (s *System) parseResult(
+	ctx context.Context,
+	l *slog.Logger,
+	sc *bufio.Scanner,
+) (t *Table, err error) {
 	ns := make([]*Neighbor, 0)
 	for sc.Scan() {
 		ln := sc.Text()
@@ -58,6 +62,12 @@ func parseResult(ctx context.Context, l *slog.Logger, sc *bufio.Scanner) (t *Tab
 	err = sc.Err()
 	if err != nil {
 		return nil, fmt.Errorf("scanning the output: %w", err)
+	}
+
+	// Return nil table on empty neighbors slice to satisfy [Interface] nilness
+	// contract.
+	if len(ns) == 0 {
+		return nil, nil
 	}
 
 	return &Table{Neighbors: ns}, nil

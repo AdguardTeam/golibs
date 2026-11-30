@@ -6,21 +6,21 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"strings"
 
 	"github.com/AdguardTeam/golibs/logutil/slogutil"
-	"github.com/AdguardTeam/golibs/osutil"
 	"github.com/AdguardTeam/golibs/osutil/executil"
 )
 
-// defaultARPFilePath is the default ARP cache file path.  It is used only on
-// Linux.
-const defaultARPFilePath = "proc/net/arp"
+const (
+	// defaultRootPath is the default path to system root directory.  It is used
+	// only on Linux.
+	defaultRootPath = "/"
+)
 
-// Config is the configuration structure for [*System].
-type Config struct {
+// SystemConfig is the configuration structure for [*System].
+type SystemConfig struct {
 	// Logger is used to log ARP operations.  If it is nil, [slog.Default] is
 	// used.
 	Logger *slog.Logger
@@ -28,30 +28,21 @@ type Config struct {
 	// CmdCons is used for constructing OS commands.  If it is nil,
 	// [executil.SystemCommandConstructor] is used.
 	CmdCons executil.CommandConstructor
-
-	// RootFS is a root file system.  It is used on Linux to open ARP cache
-	// file.  If it is nil, [osutil.RootDirFS] is used.
-	RootFS fs.FS
-
-	// ARPFilePath is a path to ARP cache file.  It is used only on Linux.  If
-	// it is empty, "proc/net/arp" is used.
-	ARPFilePath string
 }
 
 // System is a default implementation of the [Interface] which uses system
 // commands to query OS-specific ARP.  It must be created using [NewSystem].
 type System struct {
-	logger      *slog.Logger
-	cmdCons     executil.CommandConstructor
-	rootFS      fs.FS
-	arpFilePath string
+	logger   *slog.Logger
+	cmdCons  executil.CommandConstructor
+	rootPath string
 }
 
 // NewSystem returns the properly initialized *System.  If c is nil, default
-// values will be used.
-func NewSystem(c *Config) (s *System) {
+// values are used.
+func NewSystem(c *SystemConfig) (s *System) {
 	if c == nil {
-		c = &Config{}
+		c = &SystemConfig{}
 	}
 
 	return &System{
@@ -59,9 +50,8 @@ func NewSystem(c *Config) (s *System) {
 			c.CmdCons,
 			&executil.SystemCommandConstructor{},
 		),
-		logger:      cmp.Or(c.Logger, slog.Default()),
-		rootFS:      cmp.Or[fs.FS](c.RootFS, osutil.RootDirFS()),
-		arpFilePath: cmp.Or(c.ARPFilePath, defaultARPFilePath),
+		logger:   cmp.Or(c.Logger, slog.Default()),
+		rootPath: defaultRootPath,
 	}
 }
 
@@ -102,11 +92,15 @@ func (s *System) execCmd(
 }
 
 // parseArp parses the output of the "arp -a -n" command.  It is suitable for
-// Linux, darwin and FreeBSD.  l and sc must not be nil.  The expected input
+// Linux, macOS and FreeBSD.  l and sc must not be nil.  The expected input
 // format:
 //
 //	hostname (192.0.2.0) at ab:cd:ef:ab:cd:ef [ether] on enp0s3
-func parseArp(ctx context.Context, l *slog.Logger, sc *bufio.Scanner) (t *Table, err error) {
+func (s *System) parseArp(
+	ctx context.Context,
+	l *slog.Logger,
+	sc *bufio.Scanner,
+) (t *Table, err error) {
 	ns := make([]*Neighbor, 0)
 	for sc.Scan() {
 		ln := sc.Text()
@@ -121,7 +115,7 @@ func parseArp(ctx context.Context, l *slog.Logger, sc *bufio.Scanner) (t *Table,
 			continue
 		}
 
-		host := validatedHostname(ctx, l, fields[0])
+		host := validatedHostname(ctx, s.logger, fields[0])
 
 		var n *Neighbor
 		n, err = newNeighbor(host, ipStr[1:len(ipStr)-1], fields[3])
@@ -137,6 +131,12 @@ func parseArp(ctx context.Context, l *slog.Logger, sc *bufio.Scanner) (t *Table,
 	err = sc.Err()
 	if err != nil {
 		return nil, fmt.Errorf("scanning the output: %w", err)
+	}
+
+	// Return nil table on empty neighbors slice to satisfy [Interface] nilness
+	// contract.
+	if len(ns) == 0 {
+		return nil, nil
 	}
 
 	return &Table{Neighbors: ns}, nil

@@ -6,8 +6,9 @@ import (
 
 // StaticConfig is the configuration structure for [Static].
 type StaticConfig struct {
-	// Neighbors is a static slice of network neighbors, that will be used to
-	// serve [Static.Table] calls.  All elements must not be nil.
+	// Neighbors is a static slice of network neighbors, that is used to serve
+	// [Static.Table] calls.  All elements must not be nil.  After assignment,
+	// it must not be mutated.
 	Neighbors []*Neighbor
 }
 

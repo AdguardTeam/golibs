@@ -1,12 +1,9 @@
 package arp_test
 
 import (
-	"cmp"
 	"context"
 	"fmt"
-	"io/fs"
 	"net/netip"
-	"os"
 	"testing"
 	"time"
 
@@ -23,21 +20,16 @@ import (
 // testTimeout is a common timeout for tests.
 const testTimeout = 1 * time.Second
 
-var (
-	// testdata is the filesystem containing data for testing the package.
-	testdata fs.FS = os.DirFS("./testdata")
-
-	// testLogger is a common logger for tests.
-	testLogger = slogutil.NewDiscardLogger()
-)
+// testLogger is a common logger for tests.
+var testLogger = slogutil.NewDiscardLogger()
 
 // Common IP address strings for tests.
 const (
 	testIPv4Str        = "192.0.2.0"
 	testIPv6Str        = "2001:db8::2"
-	testOtherIPv4Str   = "192.0.2.1"
-	testOtherIPv6Str   = "2001:db8::3"
-	testInvalidIPv4Str = "192.0.2.256"
+	testIPv4StrOther   = "192.0.2.1"
+	testIPv6StrOther   = "2001:db8::3"
+	testIPv4StrInvalid = "192.0.2.256"
 )
 
 // Common IP addresses for tests.
@@ -45,19 +37,6 @@ var (
 	testIPv4 = netip.MustParseAddr(testIPv4Str)
 	testIPv6 = netip.MustParseAddr(testIPv6Str)
 )
-
-// newTestSystem returns a new *arp.System initialized with common test
-// defaults.
-func newTestSystem(tb testing.TB, c *arp.Config) (s *arp.System) {
-	c = cmp.Or(c, &arp.Config{})
-
-	return arp.NewSystem(&arp.Config{
-		Logger:      testLogger,
-		CmdCons:     cmp.Or[executil.CommandConstructor](c.CmdCons, executil.EmptyCommandConstructor{}),
-		RootFS:      testdata,
-		ARPFilePath: c.ARPFilePath,
-	})
-}
 
 // newTestCommandConstructor is a helper function that returns a mock
 // [executil.CommandConstructor] for tests.  This mock writes given stdout and
@@ -82,21 +61,22 @@ func newTestCommandConstructor(
 		}
 
 		cmd.OnWait = func(_ context.Context) (err error) {
-			if cmdErr != nil {
+			switch {
+			case cmdErr != nil:
 				return cmdErr
-			}
-
-			if code != osutil.ExitCodeSuccess {
+			case code != osutil.ExitCodeSuccess:
 				return testExitError(code)
+			default:
+				return nil
 			}
-
-			return nil
 		}
 
 		return cmd, nil
 	}
 
-	return &fakeexec.CommandConstructor{OnNew: onNew}
+	return &fakeexec.CommandConstructor{
+		OnNew: onNew,
+	}
 }
 
 // testExitError is a [executil.ExitCodeError] implementation for tests.
@@ -118,36 +98,36 @@ func TestSystem_Table(t *testing.T) {
 
 	testCases := []struct {
 		name       string
-		conf       *arp.Config
+		conf       *arp.SystemConfig
 		wantTable  *arp.Table
 		wantErrMsg string
 	}{{
 		name: "success",
-		conf: &arp.Config{
-			CmdCons: newTestCommandConstructor(t, osutil.ExitCodeSuccess, testARPOutput, nil),
+		conf: &arp.SystemConfig{
+			CmdCons: newTestCommandConstructor(t, osutil.ExitCodeSuccess, testOutputARP, nil),
 		},
 		wantTable:  &arp.Table{Neighbors: testNeighbors},
 		wantErrMsg: "",
 	}, {
 		name: "cmd_error",
-		conf: &arp.Config{
+		conf: &arp.SystemConfig{
 			CmdCons: newTestCommandConstructor(t, osutil.ExitCodeSuccess, "", assert.AnError),
 		},
 		wantTable:  nil,
 		wantErrMsg: "running command: running: " + assert.AnError.Error(),
 	}, {
 		name: "bad_code",
-		conf: &arp.Config{
+		conf: &arp.SystemConfig{
 			CmdCons: newTestCommandConstructor(t, osutil.ExitCodeFailure, "", nil),
 		},
 		wantTable:  nil,
 		wantErrMsg: "running command: unexpected exit code 1",
 	}, {
 		name: "empty",
-		conf: &arp.Config{
+		conf: &arp.SystemConfig{
 			CmdCons: newTestCommandConstructor(t, osutil.ExitCodeSuccess, "", nil),
 		},
-		wantTable:  &arp.Table{Neighbors: []*arp.Neighbor{}},
+		wantTable:  nil,
 		wantErrMsg: "",
 	}}
 
@@ -160,6 +140,8 @@ func TestSystem_Table(t *testing.T) {
 			if tc.wantErrMsg == "" {
 				require.NoError(t, err)
 			} else {
+				// NOTE: [testutil.AssertErrorMsg] is not used there, because
+				// Linux impementation returns errors concatenation.
 				assert.ErrorContains(t, err, tc.wantErrMsg)
 			}
 
