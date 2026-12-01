@@ -51,10 +51,22 @@ func (s *System) table(ctx context.Context) (t *Table, err error) {
 			continue
 		}
 
+		if t == nil || len(t.Neighbors) == 0 {
+			errs = append(errs, errors.ErrNoValue)
+
+			continue
+		}
+
 		return t, nil
 	}
 
-	return nil, errors.Annotate(errors.Join(errs...), "each table failed: %w")
+	for _, err = range errs {
+		if !errors.Is(err, errors.ErrNoValue) {
+			return nil, errors.Annotate(errors.Join(errs...), "each table failed: %w")
+		}
+	}
+
+	return nil, nil
 }
 
 // tableFSys is a [tableFunc] that retrieves the network neighbors table from
@@ -71,8 +83,10 @@ func (s *System) tableFSys(ctx context.Context) (t *Table, err error) {
 	defer func() { err = errors.WithDeferred(err, f.Close()) }()
 
 	sc := bufio.NewScanner(f)
+
+	// Skip the header.
 	if !sc.Scan() {
-		return nil, nil
+		return nil, errors.ErrNoValue
 	} else if err = sc.Err(); err != nil {
 		return nil, fmt.Errorf("reading header: %w", err)
 	}
@@ -92,7 +106,6 @@ func (s *System) tableFSys(ctx context.Context) (t *Table, err error) {
 			s.logger.DebugContext(ctx, "parsing arp cache", "line", ln, slogutil.KeyError, err)
 
 			continue
-
 		}
 
 		ns = append(ns, n)
@@ -119,7 +132,7 @@ func (s *System) tableARP(ctx context.Context) (t *Table, err error) {
 		return s.parseArpOpenWrt(ctx, s.logger, sc)
 	}
 
-	return s.parseArp(ctx, s.logger, sc)
+	return parseArp(ctx, s.logger, sc)
 }
 
 // tableIPNeigh is a [tableFunc] that retrieves the network neighbors table from
@@ -163,18 +176,7 @@ func (s *System) parseIPNeigh(
 		ns = append(ns, n)
 	}
 
-	err = sc.Err()
-	if err != nil {
-		return nil, fmt.Errorf("scanning the output: %w", err)
-	}
-
-	// Return nil table on empty neighbors slice to satisfy [Interface] nilness
-	// contract.
-	if len(ns) == 0 {
-		return nil, nil
-	}
-
-	return &Table{Neighbors: ns}, nil
+	return &Table{Neighbors: ns}, errors.Annotate(sc.Err(), "scanning the output: %w")
 }
 
 // parseArpOpenWrt parses the output of the "arp -a -n" command on OpenWrt.  The
@@ -189,7 +191,7 @@ func (s *System) parseArpOpenWrt(
 ) (t *Table, err error) {
 	// Skip the header.
 	if !sc.Scan() {
-		return nil, nil
+		return nil, errors.ErrNoValue
 	}
 
 	ns := make([]*Neighbor, 0)
@@ -212,12 +214,7 @@ func (s *System) parseArpOpenWrt(
 		ns = append(ns, n)
 	}
 
-	err = sc.Err()
-	if err != nil {
-		return nil, fmt.Errorf("scanning the output: %w", err)
-	}
-
-	return &Table{Neighbors: ns}, nil
+	return &Table{Neighbors: ns}, errors.Annotate(sc.Err(), "scanning the output: %w")
 }
 
 // isOpenWrt returns true if current OS is OpenWrt.  It looks for "OpenWrt"

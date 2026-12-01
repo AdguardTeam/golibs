@@ -5,10 +5,10 @@ package arp
 import (
 	"bufio"
 	"context"
-	"fmt"
 	"log/slog"
 	"strings"
 
+	"github.com/AdguardTeam/golibs/errors"
 	"github.com/AdguardTeam/golibs/logutil/slogutil"
 )
 
@@ -29,8 +29,8 @@ func (s *System) table(ctx context.Context) (t *Table, err error) {
 //
 //	Interface: 192.0.2.0 --- 0x7
 //	  Internet Address      Physical Address      Type
-//	  192.0.2.1.            0a-00-27-00-00-00     dynamic
-//	  192.0.2.255.          ff-ff-ff-ff-ff-ff     static
+//	  192.0.2.1             0a-00-27-00-00-00     dynamic
+//	  192.0.2.255           ff-ff-ff-ff-ff-ff     static
 func (s *System) parseResult(
 	ctx context.Context,
 	l *slog.Logger,
@@ -59,16 +59,5 @@ func (s *System) parseResult(
 		ns = append(ns, n)
 	}
 
-	err = sc.Err()
-	if err != nil {
-		return nil, fmt.Errorf("scanning the output: %w", err)
-	}
-
-	// Return nil table on empty neighbors slice to satisfy [Interface] nilness
-	// contract.
-	if len(ns) == 0 {
-		return nil, nil
-	}
-
-	return &Table{Neighbors: ns}, nil
+	return &Table{Neighbors: ns}, errors.Annotate(sc.Err(), "scanning the output: %w")
 }

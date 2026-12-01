@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/AdguardTeam/golibs/errors"
 	"github.com/AdguardTeam/golibs/logutil/slogutil"
 	"github.com/AdguardTeam/golibs/osutil/executil"
 )
@@ -58,9 +59,18 @@ func NewSystem(c *SystemConfig) (s *System) {
 // type check
 var _ Interface = (*System)(nil)
 
-// Table implements the [Interface] for *System.
+// Table implements the [Interface] for *System.  It may return non-nil table
+// and non-nil err.
 func (s *System) Table(ctx context.Context) (t *Table, err error) {
-	return s.table(ctx)
+	t, err = s.table(ctx)
+	if err != nil || (t != nil && len(t.Neighbors) > 0) {
+		// Don't wrap the error because it's informative enough as is.
+		return t, err
+	}
+
+	// Return nil table on empty neighbors slice to satisfy [Interface] nilness
+	// contract.
+	return nil, nil
 }
 
 // execCmd executes a command by given path with given args, and returns the
@@ -96,11 +106,7 @@ func (s *System) execCmd(
 // format:
 //
 //	hostname (192.0.2.0) at ab:cd:ef:ab:cd:ef [ether] on enp0s3
-func (s *System) parseArp(
-	ctx context.Context,
-	l *slog.Logger,
-	sc *bufio.Scanner,
-) (t *Table, err error) {
+func parseArp(ctx context.Context, l *slog.Logger, sc *bufio.Scanner) (t *Table, err error) {
 	ns := make([]*Neighbor, 0)
 	for sc.Scan() {
 		ln := sc.Text()
@@ -115,7 +121,7 @@ func (s *System) parseArp(
 			continue
 		}
 
-		host := validatedHostname(ctx, s.logger, fields[0])
+		host := validatedHostname(ctx, l, fields[0])
 
 		var n *Neighbor
 		n, err = newNeighbor(host, ipStr[1:len(ipStr)-1], fields[3])
@@ -128,16 +134,5 @@ func (s *System) parseArp(
 		ns = append(ns, n)
 	}
 
-	err = sc.Err()
-	if err != nil {
-		return nil, fmt.Errorf("scanning the output: %w", err)
-	}
-
-	// Return nil table on empty neighbors slice to satisfy [Interface] nilness
-	// contract.
-	if len(ns) == 0 {
-		return nil, nil
-	}
-
-	return &Table{Neighbors: ns}, nil
+	return &Table{Neighbors: ns}, errors.Annotate(sc.Err(), "scanning the output: %w")
 }

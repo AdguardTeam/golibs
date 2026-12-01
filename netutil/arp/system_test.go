@@ -3,7 +3,10 @@ package arp_test
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -17,8 +20,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// testTimeout is a common timeout for tests.
-const testTimeout = 1 * time.Second
+const (
+	// testTimeout is a common timeout for tests.
+	testTimeout = 1 * time.Second
+
+	// arpCachePath is the path to ARP cache file.
+	arpCachePath = "/proc/net/arp"
+
+	// testPerm are common permissions for tests.
+	testPerm fs.FileMode = 0o700
+)
 
 // testLogger is a common logger for tests.
 var testLogger = slogutil.NewDiscardLogger()
@@ -96,11 +107,16 @@ func (e testExitError) ExitCode() (code int) { return int(e) }
 func TestSystem_Table(t *testing.T) {
 	t.Parallel()
 
+	emptyRoot := t.TempDir()
+	arpFilePath := filepath.Join(emptyRoot, arpCachePath)
+	writeFile(t, arpFilePath, "\n")
+
 	testCases := []struct {
 		name       string
 		conf       *arp.SystemConfig
 		wantTable  *arp.Table
 		wantErrMsg string
+		rootPath   string
 	}{{
 		name: "success",
 		conf: &arp.SystemConfig{
@@ -108,6 +124,7 @@ func TestSystem_Table(t *testing.T) {
 		},
 		wantTable:  &arp.Table{Neighbors: testNeighbors},
 		wantErrMsg: "",
+		rootPath:   "",
 	}, {
 		name: "cmd_error",
 		conf: &arp.SystemConfig{
@@ -115,6 +132,7 @@ func TestSystem_Table(t *testing.T) {
 		},
 		wantTable:  nil,
 		wantErrMsg: "running command: running: " + assert.AnError.Error(),
+		rootPath:   "",
 	}, {
 		name: "bad_code",
 		conf: &arp.SystemConfig{
@@ -122,6 +140,7 @@ func TestSystem_Table(t *testing.T) {
 		},
 		wantTable:  nil,
 		wantErrMsg: "running command: unexpected exit code 1",
+		rootPath:   "",
 	}, {
 		name: "empty",
 		conf: &arp.SystemConfig{
@@ -129,13 +148,14 @@ func TestSystem_Table(t *testing.T) {
 		},
 		wantTable:  nil,
 		wantErrMsg: "",
+		rootPath:   emptyRoot,
 	}}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			s := newTestSystem(t, tc.conf)
+			s := newTestSystem(t, tc.conf, tc.rootPath)
 			table, err := s.Table(testutil.ContextWithTimeout(t, testTimeout))
 			if tc.wantErrMsg == "" {
 				require.NoError(t, err)
@@ -148,4 +168,16 @@ func TestSystem_Table(t *testing.T) {
 			assert.Equal(t, tc.wantTable, table)
 		})
 	}
+}
+
+// writeFile is a test helper that writes content to a file on a path.  It also
+// creates all necessary directories.
+func writeFile(tb testing.TB, path, content string) {
+	tb.Helper()
+
+	err := os.MkdirAll(filepath.Dir(path), testPerm)
+	require.NoError(tb, err)
+
+	err = os.WriteFile(path, []byte(content), testPerm)
+	require.NoError(tb, err)
 }

@@ -20,5 +20,5 @@ func (s *System) table(ctx context.Context) (t *Table, err error) {
 		return nil, err
 	}
 
-	return s.parseArp(ctx, s.logger, sc)
+	return parseArp(ctx, s.logger, sc)
 }

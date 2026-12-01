@@ -39,8 +39,8 @@ func NewStatic(c *StaticConfig) (s *Static) {
 // type check
 var _ Interface = (*Static)(nil)
 
-// Table implements the [Interface] for Static.  It uses underlying slice deep
-// copy as a neighbor table.  err is always nil.
+// Table implements the [Interface] for Static.  It uses underlying slice as a
+// neighbor table.  err is always nil.
 func (s *Static) Table(_ context.Context) (t *Table, err error) {
 	n := make([]*Neighbor, 0, len(s.neighbors))
 

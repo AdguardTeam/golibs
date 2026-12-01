@@ -15,8 +15,10 @@ import (
 
 // Interface describes the entity that retrieves ARP tables.
 type Interface interface {
-	// Table retrieves network neighbor table.  If ARP is empty, t and err are
-	// nil.  It must be safe for concurrent use.
+	// Table retrieves the network neighbor table.  If ARP is empty, t and err
+	// are nil.  Some implementations may return a non-nil table with valid
+	// entries and non-nil err, such implementations must document this
+	// behavior.  It must be safe for concurrent use.
 	Table(ctx context.Context) (t *Table, err error)
 }
 

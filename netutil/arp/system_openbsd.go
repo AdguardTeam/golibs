@@ -5,10 +5,10 @@ package arp
 import (
 	"bufio"
 	"context"
-	"fmt"
 	"log/slog"
 	"strings"
 
+	"github.com/AdguardTeam/golibs/errors"
 	"github.com/AdguardTeam/golibs/logutil/slogutil"
 )
 
@@ -64,10 +64,5 @@ func (s *System) parseResult(
 		ns = append(ns, n)
 	}
 
-	err = sc.Err()
-	if err != nil {
-		return nil, fmt.Errorf("scanning the output: %w", err)
-	}
-
-	return &Table{Neighbors: ns}, nil
+	return &Table{Neighbors: ns}, errors.Annotate(sc.Err(), "scanning the output: %w")
 }

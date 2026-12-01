@@ -5,9 +5,7 @@ package arp_test
 import (
 	"cmp"
 	"context"
-	"io/fs"
 	"net"
-	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -22,8 +20,6 @@ import (
 )
 
 const (
-	// testPerm are common permissions for tests.
-	testPerm fs.FileMode = 0o700
 
 	// testOutputARP is a sample output from "arp -a" on Linux.
 	testOutputARP = `
@@ -59,8 +55,8 @@ IP address HW type Flags HW address Mask Device
 )
 
 // newTestSystem returns a new *arp.System initialized with common test
-// defaults.  It sets ARP and etc paths to empty strings.
-func newTestSystem(tb testing.TB, c *arp.SystemConfig) (s *arp.System) {
+// defaults.  If rootPath is empty, empty temp dir is used.
+func newTestSystem(tb testing.TB, c *arp.SystemConfig, rootPath string) (s *arp.System) {
 	c = cmp.Or(c, &arp.SystemConfig{})
 	s = arp.NewSystem(&arp.SystemConfig{
 		Logger: testLogger,
@@ -70,9 +66,13 @@ func newTestSystem(tb testing.TB, c *arp.SystemConfig) (s *arp.System) {
 		),
 	})
 
-	// NOTE: Default values must not be used for ARP and etc paths on Linux, to
-	// isolate tests from actual environment.
-	s.SetRootPath(tb.TempDir())
+	// NOTE: Default path must not be used on Linux, to isolate tests from
+	// actual environment.
+	if rootPath == "" {
+		s.SetRootPath(tb.TempDir())
+	} else {
+		s.SetRootPath(rootPath)
+	}
 
 	return s
 }
@@ -135,26 +135,15 @@ func newTestFailCmdCons(
 func TestSystem_Table_linux(t *testing.T) {
 	t.Parallel()
 
-	const arpCachePath = "/proc/net/arp"
-
 	rootOpenWrt := t.TempDir()
 	release := filepath.Join(rootOpenWrt, "/etc/os-release")
-	err := os.MkdirAll(filepath.Dir(release), testPerm)
-	require.NoError(t, err)
-
-	err = os.WriteFile(release, []byte("openwrt"), testPerm)
-	require.NoError(t, err)
+	writeFile(t, release, "openwrt")
 
 	rootARP := t.TempDir()
 	arpFilePath := filepath.Join(rootARP, arpCachePath)
-	err = os.MkdirAll(filepath.Dir(arpFilePath), testPerm)
-	require.NoError(t, err)
-
-	err = os.WriteFile(arpFilePath, []byte(testARPFileContent), testPerm)
-	require.NoError(t, err)
+	writeFile(t, arpFilePath, testARPFileContent)
 
 	rootEmpty := t.TempDir()
-
 	failARPFilePath := filepath.Join(rootEmpty, arpCachePath)
 	errMsg := `each table failed: open ` + failARPFilePath + `: no such file or directory
 running command: unexpected exit code 1
@@ -212,10 +201,7 @@ running command: unexpected exit code 1`
 				CmdCons: newTestFailCmdCons(t, tc.stdout, tc.cmdPath, tc.cmdArgs),
 			}
 
-			s := newTestSystem(t, conf)
-			if tc.rootPath != "" {
-				s.SetRootPath(tc.rootPath)
-			}
+			s := newTestSystem(t, conf, tc.rootPath)
 
 			table, tableErr := s.Table(testutil.ContextWithTimeout(t, testTimeout))
 			testutil.AssertErrorMsg(t, tc.wantErrMsg, tableErr)
