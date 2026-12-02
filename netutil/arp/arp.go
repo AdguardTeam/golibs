@@ -4,21 +4,17 @@ package arp
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"net"
 	"net/netip"
 	"slices"
-
-	"github.com/AdguardTeam/golibs/logutil/slogutil"
-	"github.com/AdguardTeam/golibs/netutil"
 )
 
 // Interface describes the entity that retrieves ARP tables.
 type Interface interface {
-	// Table retrieves the network neighbor table.  If ARP is empty, t and err
-	// are nil.  Some implementations may return a non-nil table with valid
-	// entries and non-nil err, such implementations must document this
-	// behavior.  It must be safe for concurrent use.
+	// Table retrieves the network neighbor table.  An empty result is indicated
+	// by a nil table with a nil error.  Some implementations may return a
+	// non-nil table with valid entries and non-nil error, such implementations
+	// must document this behavior.  It must be safe for concurrent use.
 	Table(ctx context.Context) (t *Table, err error)
 }
 
@@ -53,6 +49,9 @@ func (n *Neighbor) Clone() (clone *Neighbor) {
 
 // newNeighbor returns the new initialized [Neighbor] by parsing string
 // representations of IP and MAC addresses.
+//
+// NOTE: Host is not validated inside newNeighbor because on some platforms
+// hostname is not provided and may be empty.
 func newNeighbor(host, ipStr, macStr string) (n *Neighbor, err error) {
 	ip, err := netip.ParseAddr(ipStr)
 	if err != nil {
@@ -79,16 +78,3 @@ var _ Interface = Empty{}
 
 // Table implements the [Interface] for Empty.  t and err are always nil.
 func (Empty) Table(_ context.Context) (t *Table, err error) { return nil, nil }
-
-// validatedHostname returns h if it's a valid hostname, or an empty string
-// otherwise, logging the validation error.
-func validatedHostname(ctx context.Context, logger *slog.Logger, h string) (host string) {
-	err := netutil.ValidateHostname(h)
-	if err != nil {
-		logger.DebugContext(ctx, "parsing host of arp output", slogutil.KeyError, err)
-
-		return ""
-	}
-
-	return h
-}

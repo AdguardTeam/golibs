@@ -136,6 +136,7 @@ underscores() {
 			-o -name '*_others.go' \
 			-o -name '*_test.go' \
 			-o -name '*_unix.go' \
+			-o -name '*_unsupported.go' \
 			-o -name '*_windows.go' \
 			')' \
 			-exec 'printf' '\t%s\n' '{}' ';'

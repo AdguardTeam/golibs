@@ -7,10 +7,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"strings"
 
-	"github.com/AdguardTeam/golibs/errors"
-	"github.com/AdguardTeam/golibs/logutil/slogutil"
 	"github.com/AdguardTeam/golibs/osutil/executil"
 )
 
@@ -34,25 +31,29 @@ type SystemConfig struct {
 // System is a default implementation of the [Interface] which uses system
 // commands to query OS-specific ARP.  It must be created using [NewSystem].
 type System struct {
-	logger   *slog.Logger
-	cmdCons  executil.CommandConstructor
-	rootPath string
+	logger    *slog.Logger
+	cmdCons   executil.CommandConstructor
+	rootPath  string
+	isOpenWrt bool
 }
 
 // NewSystem returns the properly initialized *System.  If c is nil, default
 // values are used.
-func NewSystem(c *SystemConfig) (s *System) {
+func NewSystem(ctx context.Context, c *SystemConfig) (s *System) {
 	if c == nil {
 		c = &SystemConfig{}
 	}
+
+	logger := cmp.Or(c.Logger, slog.Default())
 
 	return &System{
 		cmdCons: cmp.Or[executil.CommandConstructor](
 			c.CmdCons,
 			&executil.SystemCommandConstructor{},
 		),
-		logger:   cmp.Or(c.Logger, slog.Default()),
-		rootPath: defaultRootPath,
+		logger:    logger,
+		rootPath:  defaultRootPath,
+		isOpenWrt: isOpenWrt(ctx, logger, defaultRootPath),
 	}
 }
 
@@ -62,6 +63,8 @@ var _ Interface = (*System)(nil)
 // Table implements the [Interface] for *System.  It may return non-nil table
 // and non-nil err.
 func (s *System) Table(ctx context.Context) (t *Table, err error) {
+	// TODO(f.setrakov): Consider initializing command configs at construction
+	// time.
 	t, err = s.table(ctx)
 	if err != nil || (t != nil && len(t.Neighbors) > 0) {
 		// Don't wrap the error because it's informative enough as is.
@@ -99,40 +102,4 @@ func (s *System) execCmd(
 	}
 
 	return bufio.NewScanner(&stdout), nil
-}
-
-// parseArp parses the output of the "arp -a -n" command.  It is suitable for
-// Linux, macOS and FreeBSD.  l and sc must not be nil.  The expected input
-// format:
-//
-//	hostname (192.0.2.0) at ab:cd:ef:ab:cd:ef [ether] on enp0s3
-func parseArp(ctx context.Context, l *slog.Logger, sc *bufio.Scanner) (t *Table, err error) {
-	ns := make([]*Neighbor, 0)
-	for sc.Scan() {
-		ln := sc.Text()
-
-		fields := strings.Fields(ln)
-		if len(fields) < 4 {
-			continue
-		}
-
-		ipStr := fields[1]
-		if len(ipStr) < 2 {
-			continue
-		}
-
-		host := validatedHostname(ctx, l, fields[0])
-
-		var n *Neighbor
-		n, err = newNeighbor(host, ipStr[1:len(ipStr)-1], fields[3])
-		if err != nil {
-			l.DebugContext(ctx, "parsing arp output", "line", ln, slogutil.KeyError, err)
-
-			continue
-		}
-
-		ns = append(ns, n)
-	}
-
-	return &Table{Neighbors: ns}, errors.Annotate(sc.Err(), "scanning the output: %w")
 }

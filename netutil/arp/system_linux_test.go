@@ -58,7 +58,8 @@ IP address HW type Flags HW address Mask Device
 // defaults.  If rootPath is empty, empty temp dir is used.
 func newTestSystem(tb testing.TB, c *arp.SystemConfig, rootPath string) (s *arp.System) {
 	c = cmp.Or(c, &arp.SystemConfig{})
-	s = arp.NewSystem(&arp.SystemConfig{
+	ctx := testutil.ContextWithTimeout(tb, testTimeout)
+	s = arp.NewSystem(ctx, &arp.SystemConfig{
 		Logger: testLogger,
 		CmdCons: cmp.Or[executil.CommandConstructor](
 			c.CmdCons,
@@ -73,6 +74,8 @@ func newTestSystem(tb testing.TB, c *arp.SystemConfig, rootPath string) (s *arp.
 	} else {
 		s.SetRootPath(rootPath)
 	}
+
+	s.SetIsOpenWrt(false)
 
 	return s
 }
@@ -135,10 +138,6 @@ func newTestFailCmdCons(
 func TestSystem_Table_linux(t *testing.T) {
 	t.Parallel()
 
-	rootOpenWrt := t.TempDir()
-	release := filepath.Join(rootOpenWrt, "/etc/os-release")
-	writeFile(t, release, "openwrt")
-
 	rootARP := t.TempDir()
 	arpFilePath := filepath.Join(rootARP, arpCachePath)
 	writeFile(t, arpFilePath, testARPFileContent)
@@ -156,6 +155,7 @@ running command: unexpected exit code 1`
 		stdout     string
 		wantErrMsg string
 		cmdArgs    []string
+		isOpenWrt  bool
 	}{{
 		name:       "fsys",
 		rootPath:   rootARP,
@@ -163,13 +163,15 @@ running command: unexpected exit code 1`
 		stdout:     "",
 		wantErrMsg: "",
 		cmdArgs:    []string{},
+		isOpenWrt:  false,
 	}, {
 		name:       "arp_openwrt",
-		rootPath:   rootOpenWrt,
+		rootPath:   "",
 		cmdPath:    "arp",
 		stdout:     testOutputARPOpenWrt,
 		wantErrMsg: "",
 		cmdArgs:    []string{"-a", "-n"},
+		isOpenWrt:  true,
 	}, {
 		name:       "arp_linux",
 		rootPath:   "",
@@ -177,6 +179,7 @@ running command: unexpected exit code 1`
 		stdout:     testOutputARP,
 		wantErrMsg: "",
 		cmdArgs:    []string{"-a", "-n"},
+		isOpenWrt:  false,
 	}, {
 		name:       "ip_neigh",
 		rootPath:   "",
@@ -184,6 +187,7 @@ running command: unexpected exit code 1`
 		stdout:     testOutputIPNeigh,
 		wantErrMsg: "",
 		cmdArgs:    []string{"neigh"},
+		isOpenWrt:  false,
 	}, {
 		name:       "fail",
 		rootPath:   rootEmpty,
@@ -191,6 +195,7 @@ running command: unexpected exit code 1`
 		stdout:     testOutputIPNeigh,
 		wantErrMsg: errMsg,
 		cmdArgs:    []string{""},
+		isOpenWrt:  false,
 	}}
 
 	for _, tc := range testCases {
@@ -202,6 +207,9 @@ running command: unexpected exit code 1`
 			}
 
 			s := newTestSystem(t, conf, tc.rootPath)
+			if tc.isOpenWrt {
+				s.SetIsOpenWrt(true)
+			}
 
 			table, tableErr := s.Table(testutil.ContextWithTimeout(t, testTimeout))
 			testutil.AssertErrorMsg(t, tc.wantErrMsg, tableErr)

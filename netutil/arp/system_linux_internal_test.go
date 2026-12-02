@@ -32,7 +32,13 @@ func (s *System) SetRootPath(path string) {
 	s.rootPath = path
 }
 
-func TestSystem_IsOpenWrt(t *testing.T) {
+// SetIsOpenWrt is a setter for OpenWrt detection flag on Linux.  It is intended
+// to be used for testing purposes.
+func (s *System) SetIsOpenWrt(isOpenWrt bool) {
+	s.isOpenWrt = isOpenWrt
+}
+
+func TestIsOpenWrt(t *testing.T) {
 	t.Parallel()
 
 	testCases := []struct {
@@ -73,10 +79,5 @@ func subtestIsOpenWrt(tb testing.TB, path string, want assert.BoolAssertionFunc)
 	err = os.WriteFile(release, []byte("openwrt"), testPerm)
 	require.NoError(tb, err)
 
-	s := NewSystem(&SystemConfig{
-		Logger: testLogger,
-	})
-
-	s.rootPath = dir
-	want(tb, s.isOpenWrt(testutil.ContextWithTimeout(tb, testTimeout)))
+	want(tb, isOpenWrt(testutil.ContextWithTimeout(tb, testTimeout), testLogger, dir))
 }

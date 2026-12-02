@@ -86,9 +86,12 @@ func (s *System) tableFSys(ctx context.Context) (t *Table, err error) {
 
 	// Skip the header.
 	if !sc.Scan() {
+		err = sc.Err()
+		if err != nil {
+			return nil, fmt.Errorf("reading header: %w", err)
+		}
+
 		return nil, errors.ErrNoValue
-	} else if err = sc.Err(); err != nil {
-		return nil, fmt.Errorf("reading header: %w", err)
 	}
 
 	ns := make([]*Neighbor, 0)
@@ -111,7 +114,9 @@ func (s *System) tableFSys(ctx context.Context) (t *Table, err error) {
 		ns = append(ns, n)
 	}
 
-	return &Table{Neighbors: ns}, nil
+	err = errors.Annotate(sc.Err(), "scanning the output: %w")
+
+	return &Table{Neighbors: ns}, err
 }
 
 // tableARP is a [tableFunc] that retrieves the network neighbors table from
@@ -128,7 +133,7 @@ func (s *System) tableARP(ctx context.Context) (t *Table, err error) {
 		return nil, err
 	}
 
-	if s.isOpenWrt(ctx) {
+	if s.isOpenWrt {
 		return s.parseArpOpenWrt(ctx, s.logger, sc)
 	}
 
@@ -176,7 +181,9 @@ func (s *System) parseIPNeigh(
 		ns = append(ns, n)
 	}
 
-	return &Table{Neighbors: ns}, errors.Annotate(sc.Err(), "scanning the output: %w")
+	err = errors.Annotate(sc.Err(), "scanning the output: %w")
+
+	return &Table{Neighbors: ns}, err
 }
 
 // parseArpOpenWrt parses the output of the "arp -a -n" command on OpenWrt.  The
@@ -191,6 +198,11 @@ func (s *System) parseArpOpenWrt(
 ) (t *Table, err error) {
 	// Skip the header.
 	if !sc.Scan() {
+		err = sc.Err()
+		if err != nil {
+			return nil, fmt.Errorf("reading header: %w", err)
+		}
+
 		return nil, errors.ErrNoValue
 	}
 
@@ -214,7 +226,9 @@ func (s *System) parseArpOpenWrt(
 		ns = append(ns, n)
 	}
 
-	return &Table{Neighbors: ns}, errors.Annotate(sc.Err(), "scanning the output: %w")
+	err = errors.Annotate(sc.Err(), "scanning the output: %w")
+
+	return &Table{Neighbors: ns}, err
 }
 
 // isOpenWrt returns true if current OS is OpenWrt.  It looks for "OpenWrt"
@@ -224,7 +238,9 @@ func (s *System) parseArpOpenWrt(
 //   - /etc/openwrt_release
 //
 // See https://www.freedesktop.org/software/systemd/man/latest/os-release.html.
-func (s *System) isOpenWrt(ctx context.Context) (ok bool) {
+//
+// l must not be nil.
+func isOpenWrt(ctx context.Context, l *slog.Logger, rootPath string) (ok bool) {
 	possibleReleasePaths := []string{
 		"/etc/os-release",
 		"/usr/lib/os-release",
@@ -232,7 +248,7 @@ func (s *System) isOpenWrt(ctx context.Context) (ok bool) {
 	}
 
 	for _, path := range possibleReleasePaths {
-		if s.checkReleaseFile(ctx, filepath.Join(s.rootPath, path)) {
+		if checkReleaseFile(ctx, l, filepath.Join(rootPath, path)) {
 			return true
 		}
 	}
@@ -240,18 +256,19 @@ func (s *System) isOpenWrt(ctx context.Context) (ok bool) {
 	return false
 }
 
-// checkReleaseFile reports whether the file at path mentions OpenWrt.
-func (s *System) checkReleaseFile(ctx context.Context, path string) (ok bool) {
+// checkReleaseFile reports whether the file at path mentions OpenWrt.  l must
+// not be nil.
+func checkReleaseFile(ctx context.Context, l *slog.Logger, path string) (ok bool) {
 	f, err := os.Open(path)
 	if err != nil {
-		s.logger.DebugContext(ctx, "failed to open file", "path", path, slogutil.KeyError, err)
+		l.DebugContext(ctx, "failed to open file", "path", path, slogutil.KeyError, err)
 
 		return false
 	}
 	defer func() {
 		err = f.Close()
 		if err != nil {
-			s.logger.DebugContext(ctx, "failed to close file", "path", path, slogutil.KeyError, err)
+			l.DebugContext(ctx, "failed to close file", "path", path, slogutil.KeyError, err)
 		}
 	}()
 
@@ -263,11 +280,7 @@ func (s *System) checkReleaseFile(ctx context.Context, path string) (ok bool) {
 	limitReader := io.LimitReader(f, defaultLimit)
 	data, err := io.ReadAll(limitReader)
 	if err != nil {
-		s.logger.DebugContext(
-			ctx,
-			"failed to read release file",
-			slogutil.KeyError, err,
-		)
+		l.DebugContext(ctx, "failed to read release file", slogutil.KeyError, err)
 
 		return false
 	}

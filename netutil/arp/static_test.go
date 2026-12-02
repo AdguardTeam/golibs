@@ -48,12 +48,12 @@ func TestStatic_Table(t *testing.T) {
 
 	t.Run("empty", func(t *testing.T) {
 		t.Parallel()
+
 		s := arp.NewStatic(nil)
 
 		got, err := s.Table(testutil.ContextWithTimeout(t, testTimeout))
 		require.NoError(t, err)
-		require.NotNil(t, got)
 
-		assert.Empty(t, got.Neighbors)
+		assert.Nil(t, got)
 	})
 }

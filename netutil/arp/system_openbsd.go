@@ -5,6 +5,7 @@ package arp
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 
@@ -41,6 +42,11 @@ func (s *System) parseResult(
 ) (t *Table, err error) {
 	// Skip the header.
 	if !sc.Scan() {
+		err = sc.Err()
+		if err != nil {
+			return nil, fmt.Errorf("reading header: %w", err)
+		}
+
 		return nil, nil
 	}
 
@@ -64,5 +70,7 @@ func (s *System) parseResult(
 		ns = append(ns, n)
 	}
 
-	return &Table{Neighbors: ns}, errors.Annotate(sc.Err(), "scanning the output: %w")
+	err = errors.Annotate(sc.Err(), "scanning the output: %w")
+
+	return &Table{Neighbors: ns}, err
 }

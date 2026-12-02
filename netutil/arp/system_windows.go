@@ -59,5 +59,7 @@ func (s *System) parseResult(
 		ns = append(ns, n)
 	}
 
-	return &Table{Neighbors: ns}, errors.Annotate(sc.Err(), "scanning the output: %w")
+	err = errors.Annotate(sc.Err(), "scanning the output: %w")
+
+	return &Table{Neighbors: ns}, err
 }

@@ -7,8 +7,7 @@ import (
 // StaticConfig is the configuration structure for [Static].
 type StaticConfig struct {
 	// Neighbors is a static slice of network neighbors, that is used to serve
-	// [Static.Table] calls.  All elements must not be nil.  After assignment,
-	// it must not be mutated.
+	// [Static.Table] calls.  All elements must not be nil.
 	Neighbors []*Neighbor
 }
 
@@ -24,15 +23,8 @@ func NewStatic(c *StaticConfig) (s *Static) {
 		c = &StaticConfig{}
 	}
 
-	var ns []*Neighbor
-	if c.Neighbors == nil {
-		ns = []*Neighbor{}
-	} else {
-		ns = c.Neighbors
-	}
-
 	return &Static{
-		neighbors: ns,
+		neighbors: c.Neighbors,
 	}
 }
 
@@ -42,6 +34,10 @@ var _ Interface = (*Static)(nil)
 // Table implements the [Interface] for Static.  It uses underlying slice as a
 // neighbor table.  err is always nil.
 func (s *Static) Table(_ context.Context) (t *Table, err error) {
+	if len(s.neighbors) == 0 {
+		return nil, nil
+	}
+
 	n := make([]*Neighbor, 0, len(s.neighbors))
 
 	for _, neighbor := range s.neighbors {
