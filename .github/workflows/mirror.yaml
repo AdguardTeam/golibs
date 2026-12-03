@@ -12,6 +12,12 @@
       'disable_workflows_target': 'mirror.yaml private.yaml'
       'target_repo': 'git@github.com:AdguardTeam/golibs.git'
       'team': 'go'
+      # TODO(e.burkov):  Remove the field to mirror everything.
+      'refspecs': |
+        +refs/heads/*:refs/heads/*
+        +refs/notes/*:refs/notes/*
+        +refs/tags/*:refs/tags/*
+        ^refs/heads/AGH-641-*
 'name': 'Mirror'
 'on':
   'push':
