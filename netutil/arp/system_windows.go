@@ -12,9 +12,9 @@ import (
 	"github.com/AdguardTeam/golibs/logutil/slogutil"
 )
 
-// table queries ARP and returns resulting table.  On Windows it runs "arp /a"
-// command.
-func (s *System) table(ctx context.Context) (t *Table, err error) {
+// table queries ARP and returns resulting neighbors slice.  On Windows it runs
+// "arp /a" command.
+func (s *System) table(ctx context.Context) (ns []*Neighbor, err error) {
 	sc, err := s.execCmd(ctx, "arp", []string{"/a"})
 	if err != nil {
 		// Don't wrap the error because it's informative enough as is.
@@ -35,8 +35,7 @@ func (s *System) parseResult(
 	ctx context.Context,
 	l *slog.Logger,
 	sc *bufio.Scanner,
-) (t *Table, err error) {
-	ns := make([]*Neighbor, 0)
+) (ns []*Neighbor, err error) {
 	for sc.Scan() {
 		ln := sc.Text()
 		if ln == "" {
@@ -61,5 +60,5 @@ func (s *System) parseResult(
 
 	err = errors.Annotate(sc.Err(), "scanning the output: %w")
 
-	return &Table{Neighbors: ns}, err
+	return ns, err
 }

@@ -18,8 +18,7 @@ import (
 // format:
 //
 //	hostname (192.0.2.0) at ab:cd:ef:ab:cd:ef [ether] on enp0s3
-func parseArp(ctx context.Context, l *slog.Logger, sc *bufio.Scanner) (t *Table, err error) {
-	ns := make([]*Neighbor, 0)
+func parseArp(ctx context.Context, l *slog.Logger, sc *bufio.Scanner) (ns []*Neighbor, err error) {
 	for sc.Scan() {
 		ln := sc.Text()
 
@@ -48,7 +47,7 @@ func parseArp(ctx context.Context, l *slog.Logger, sc *bufio.Scanner) (t *Table,
 
 	err = errors.Annotate(sc.Err(), "scanning the output: %w")
 
-	return &Table{Neighbors: ns}, err
+	return ns, err
 }
 
 // validatedHostname returns h if it's a valid hostname, or an empty string

@@ -20,7 +20,6 @@ import (
 )
 
 const (
-
 	// testOutputARP is a sample output from "arp -a" on Linux.
 	testOutputARP = `
 invalid.mac (` + testIPv4StrOther + `) at 12:34:56:78:910 on el0 ifscope [ethernet]
@@ -91,12 +90,12 @@ var testNeighbors = []*arp.Neighbor{{
 
 // Common commands for tests.
 var (
-	successCmd = &fakeexec.Command{
+	testCmdSuccess = &fakeexec.Command{
 		OnStart: func(_ context.Context) (err error) { return nil },
 		OnWait:  func(_ context.Context) (err error) { return nil },
 	}
 
-	failCmd = &fakeexec.Command{
+	testCmdFail = &fakeexec.Command{
 		OnStart: func(_ context.Context) (err error) {
 			return testExitError(osutil.ExitCodeFailure)
 		},
@@ -127,10 +126,10 @@ func newTestFailCmdCons(
 			}
 
 			if success {
-				return successCmd, nil
+				return testCmdSuccess, nil
 			}
 
-			return failCmd, nil
+			return testCmdFail, nil
 		},
 	}
 }

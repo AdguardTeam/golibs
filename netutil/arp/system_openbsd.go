@@ -15,7 +15,7 @@ import (
 
 // table queries ARP and returns resulting table.  On OpenBSD it runs the
 // "arp -a -n" command.
-func (s *System) table(ctx context.Context) (t *Table, err error) {
+func (s *System) table(ctx context.Context) (ns []*Neighbor, err error) {
 	// Use -n flag to avoid resolving the hostnames of the neighbors.  By
 	// default ARP attempts to resolve the hostnames via DNS.  See man 8
 	// arp.
@@ -39,7 +39,7 @@ func (s *System) parseResult(
 	ctx context.Context,
 	l *slog.Logger,
 	sc *bufio.Scanner,
-) (t *Table, err error) {
+) (ns []*Neighbor, err error) {
 	// Skip the header.
 	if !sc.Scan() {
 		err = sc.Err()
@@ -50,7 +50,6 @@ func (s *System) parseResult(
 		return nil, nil
 	}
 
-	ns := make([]*Neighbor, 0)
 	for sc.Scan() {
 		ln := sc.Text()
 
@@ -72,5 +71,5 @@ func (s *System) parseResult(
 
 	err = errors.Annotate(sc.Err(), "scanning the output: %w")
 
-	return &Table{Neighbors: ns}, err
+	return ns, err
 }

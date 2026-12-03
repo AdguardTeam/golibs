@@ -65,15 +65,13 @@ var _ Interface = (*System)(nil)
 func (s *System) Table(ctx context.Context) (t *Table, err error) {
 	// TODO(f.setrakov): Consider initializing command configs at construction
 	// time.
-	t, err = s.table(ctx)
-	if err != nil || (t != nil && len(t.Neighbors) > 0) {
-		// Don't wrap the error because it's informative enough as is.
-		return t, err
+	ns, err := s.table(ctx)
+	if len(ns) > 0 {
+		t = &Table{Neighbors: ns}
 	}
 
-	// Return nil table on empty neighbors slice to satisfy [Interface] nilness
-	// contract.
-	return nil, nil
+	// Don't wrap the error because it's informative enough as is.
+	return t, err
 }
 
 // execCmd executes a command by given path with given args, and returns the

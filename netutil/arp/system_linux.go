@@ -28,14 +28,14 @@ const (
 )
 
 // tableFunc represents the callback for querying Linux ARP.
-type tableFunc func(ctx context.Context) (t *Table, err error)
+type tableFunc func(ctx context.Context) (ns []*Neighbor, err error)
 
-// table queries ARP and returns resulting table.  On Linux, it returns the
-// first successful result of the following actions:
+// table queries ARP and returns resulting neighbors slice.  On Linux, it
+// returns the first successful result of the following actions:
 //   - Reading ARP cache.
 //   - Running "arp -a -n".
 //   - Runnig "ip neigh".
-func (s *System) table(ctx context.Context) (t *Table, err error) {
+func (s *System) table(ctx context.Context) (ns []*Neighbor, err error) {
 	tableFuncs := []tableFunc{
 		s.tableFSys,
 		s.tableARP,
@@ -44,20 +44,20 @@ func (s *System) table(ctx context.Context) (t *Table, err error) {
 
 	var errs []error
 	for _, f := range tableFuncs {
-		t, err = f(ctx)
+		ns, err = f(ctx)
 		if err != nil {
 			errs = append(errs, err)
 
 			continue
 		}
 
-		if t == nil || len(t.Neighbors) == 0 {
+		if len(ns) == 0 {
 			errs = append(errs, errors.ErrNoValue)
 
 			continue
 		}
 
-		return t, nil
+		return ns, nil
 	}
 
 	for _, err = range errs {
@@ -69,9 +69,9 @@ func (s *System) table(ctx context.Context) (t *Table, err error) {
 	return nil, nil
 }
 
-// tableFSys is a [tableFunc] that retrieves the network neighbors table from
-// the ARP cache file.
-func (s *System) tableFSys(ctx context.Context) (t *Table, err error) {
+// tableFSys is a [tableFunc] that retrieves the network neighbors from the ARP
+// cache file.
+func (s *System) tableFSys(ctx context.Context) (ns []*Neighbor, err error) {
 	path := filepath.Join(s.rootPath, defaultARPFilePath)
 
 	var f fs.File
@@ -94,7 +94,6 @@ func (s *System) tableFSys(ctx context.Context) (t *Table, err error) {
 		return nil, errors.ErrNoValue
 	}
 
-	ns := make([]*Neighbor, 0)
 	for sc.Scan() {
 		ln := sc.Text()
 
@@ -116,12 +115,12 @@ func (s *System) tableFSys(ctx context.Context) (t *Table, err error) {
 
 	err = errors.Annotate(sc.Err(), "scanning the output: %w")
 
-	return &Table{Neighbors: ns}, err
+	return ns, err
 }
 
-// tableARP is a [tableFunc] that retrieves the network neighbors table from
+// tableARP is a [tableFunc] that retrieves the network neighbors from
 // "arp -a -n" run output.
-func (s *System) tableARP(ctx context.Context) (t *Table, err error) {
+func (s *System) tableARP(ctx context.Context) (ns []*Neighbor, err error) {
 	// Use -n flag to avoid resolving the hostnames of the neighbors.  By
 	// default ARP attempts to resolve the hostnames via DNS.  See man 8
 	// arp.
@@ -142,7 +141,7 @@ func (s *System) tableARP(ctx context.Context) (t *Table, err error) {
 
 // tableIPNeigh is a [tableFunc] that retrieves the network neighbors table from
 // "ip neigh" run output.
-func (s *System) tableIPNeigh(ctx context.Context) (t *Table, err error) {
+func (s *System) tableIPNeigh(ctx context.Context) (ns []*Neighbor, err error) {
 	sc, err := s.execCmd(ctx, "ip", []string{"neigh"})
 	if err != nil {
 		// Don't wrap the error because it's informative enough as is.
@@ -160,8 +159,7 @@ func (s *System) parseIPNeigh(
 	ctx context.Context,
 	l *slog.Logger,
 	sc *bufio.Scanner,
-) (t *Table, err error) {
-	ns := make([]*Neighbor, 0)
+) (ns []*Neighbor, err error) {
 	for sc.Scan() {
 		ln := sc.Text()
 
@@ -183,7 +181,7 @@ func (s *System) parseIPNeigh(
 
 	err = errors.Annotate(sc.Err(), "scanning the output: %w")
 
-	return &Table{Neighbors: ns}, err
+	return ns, err
 }
 
 // parseArpOpenWrt parses the output of the "arp -a -n" command on OpenWrt.  The
@@ -195,7 +193,7 @@ func (s *System) parseArpOpenWrt(
 	ctx context.Context,
 	l *slog.Logger,
 	sc *bufio.Scanner,
-) (t *Table, err error) {
+) (ns []*Neighbor, err error) {
 	// Skip the header.
 	if !sc.Scan() {
 		err = sc.Err()
@@ -206,7 +204,6 @@ func (s *System) parseArpOpenWrt(
 		return nil, errors.ErrNoValue
 	}
 
-	ns := make([]*Neighbor, 0)
 	for sc.Scan() {
 		ln := sc.Text()
 
@@ -228,7 +225,7 @@ func (s *System) parseArpOpenWrt(
 
 	err = errors.Annotate(sc.Err(), "scanning the output: %w")
 
-	return &Table{Neighbors: ns}, err
+	return ns, err
 }
 
 // isOpenWrt returns true if current OS is OpenWrt.  It looks for "OpenWrt"

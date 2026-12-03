@@ -6,9 +6,9 @@ import (
 	"context"
 )
 
-// table queries ARP and returns resulting table.  On macOS and FreeBSD it runs
-// "arp -a -n" command.
-func (s *System) table(ctx context.Context) (t *Table, err error) {
+// table queries ARP and returns resulting neighbors slice.  On macOS and
+// FreeBSD it runs "arp -a -n" command.
+func (s *System) table(ctx context.Context) (ns []*Neighbor, err error) {
 	// Use -n flag to avoid resolving the hostnames of the neighbors.  By
 	// default ARP attempts to resolve the hostnames via DNS.  See man 8
 	// arp.
