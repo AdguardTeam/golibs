@@ -373,6 +373,13 @@ func TestPrefixFromReversedAddr(t *testing.T) {
 	}, {
 		want:      netip.Prefix{},
 		wantErrAs: new(*netutil.AddrError),
+		wantErrMsg: `bad arpa domain name "00.` + ipv4NetRevGood + `": ` +
+			`bad domain name label "00": leading zero is forbidden at this position`,
+		in:   `00.` + ipv4NetRevGood,
+		name: "bad_ipv4_subnet_double_zero",
+	}, {
+		want:      netip.Prefix{},
+		wantErrAs: new(*netutil.AddrError),
 		wantErrMsg: `bad arpa domain name "5.` + ipv4RevGood + `": ` +
 			`not a reversed ip network`,
 		in:   `5.` + ipv4RevGood,
@@ -530,145 +537,230 @@ func TestPrefixFromReversedAddr(t *testing.T) {
 	}
 }
 
-func TestExtractReversedAddr(t *testing.T) {
+func TestExtractReversedAddr_v4(t *testing.T) {
 	t.Parallel()
 
 	testCases := []struct {
-		want    netip.Prefix
-		name    string
-		domain  string
-		wantErr string
+		want   netip.Prefix
+		name   string
+		domain string
 	}{{
-		want:   netip.Prefix{},
-		name:   "not_an_arpa",
-		domain: "some.domain.name.",
-		wantErr: `bad arpa domain name "some.domain.name": ` +
-			`not a reversed ip network`,
+		want:   testIPv4Pref,
+		name:   "whole_v4",
+		domain: ipv4RevGood,
 	}, {
-		want:   netip.Prefix{},
-		name:   "bad_domain_name",
-		domain: "abc.123.",
-		wantErr: `bad arpa domain name "abc.123": ` +
-			`bad top-level domain name label "123": all octets are numeric`,
+		want:   testIPv4PartPref,
+		name:   "partial_v4",
+		domain: ipv4NetRevGood,
 	}, {
-		want:   netip.Prefix{},
-		name:   "almost_arpa_v4",
-		domain: "4.3.2.1.not-in-addr.arpa",
-		wantErr: `bad arpa domain name "4.3.2.1.not-in-addr.arpa": ` +
-			`not a reversed ip network`,
+		want:   netip.PrefixFrom(testIPv4PartPref.Addr(), testIPv4PartPref.Bits()+8),
+		name:   "partial_v4_zero_label",
+		domain: "0." + ipv4NetRevGood,
 	}, {
-		want:    testIPv4Pref,
-		name:    "whole_v4",
-		domain:  ipv4RevGood,
-		wantErr: "",
+		want:   testIPv4Pref,
+		name:   "whole_v4_within_domain",
+		domain: "a." + ipv4RevGood,
 	}, {
-		want:    testIPv4PartPref,
-		name:    "partial_v4",
-		domain:  ipv4NetRevGood,
-		wantErr: "",
+		want:   testIPv4Pref,
+		name:   "whole_v4_additional_label",
+		domain: "5." + ipv4RevGood,
 	}, {
-		want:    netip.PrefixFrom(testIPv4PartPref.Addr(), testIPv4PartPref.Bits()+8),
-		name:    "partial_v4_zero_label",
-		domain:  "0." + ipv4NetRevGood,
-		wantErr: "",
+		want:   testIPv4PartPref,
+		name:   "partial_v4_within_domain",
+		domain: "abc." + ipv4NetRevGood,
 	}, {
-		want:    testIPv4Pref,
-		name:    "whole_v4_within_domain",
-		domain:  "a." + ipv4RevGood,
-		wantErr: "",
+		want:   testIPv4PartPref,
+		name:   "overflow_v4",
+		domain: "256." + ipv4NetRevGood,
 	}, {
-		want:    testIPv4Pref,
-		name:    "whole_v4_additional_label",
-		domain:  "5." + ipv4RevGood,
-		wantErr: "",
+		want:   testIPv4PartPref,
+		name:   "overflow_v4_within_domain",
+		domain: "a.256." + ipv4NetRevGood,
 	}, {
-		want:    testIPv4PartPref,
-		name:    "partial_v4_within_domain",
-		domain:  "abc." + ipv4NetRevGood,
-		wantErr: "",
+		want:   testIPv4PartPref,
+		name:   "partial_v4_leading_zero_label",
+		domain: "05." + ipv4NetRevGood,
 	}, {
-		want:    testIPv4PartPref,
-		name:    "overflow_v4",
-		domain:  "256." + ipv4NetRevGood,
-		wantErr: "",
+		want:   emptyV4Pref,
+		name:   "double_zero_v4",
+		domain: "00" + ipv4Suffix,
 	}, {
-		want:    testIPv4PartPref,
-		name:    "overflow_v4_within_domain",
-		domain:  "a.256." + ipv4NetRevGood,
-		wantErr: "",
+		want:   emptyV4Pref,
+		name:   "overflow_v4_no_subnet",
+		domain: "256" + ipv4Suffix,
 	}, {
-		want:    testIPv4PartPref,
-		name:    "partial_v4_leading_zero_label",
-		domain:  "05." + ipv4NetRevGood,
-		wantErr: "",
+		want:   emptyV4Pref,
+		name:   "leading_zero_v4_no_subnet",
+		domain: "05" + ipv4Suffix,
 	}, {
-		want:    emptyV4Pref,
-		name:    "empty_v4",
-		domain:  ipv4Suffix[1:],
-		wantErr: ``,
+		want:   emptyV4Pref,
+		name:   "non_numeric_v4_within_domain",
+		domain: "abc" + ipv4Suffix,
 	}, {
-		want:    emptyV4Pref,
-		name:    "empty_v4_within_domain",
-		domain:  "a" + ipv4Suffix,
-		wantErr: ``,
+		want:   testIPv4PartPref,
+		name:   "double_zero_v4_within_domain",
+		domain: "00." + ipv4NetRevGood,
 	}, {
-		want:   netip.Prefix{},
-		name:   "almost_arpa_v6",
-		domain: "a.b.c.not-ip6.arpa",
-		wantErr: `bad arpa domain name "a.b.c.not-ip6.arpa": ` +
-			`not a reversed ip network`,
+		want:   netip.PrefixFrom(netip.IPv4Unspecified(), 8),
+		name:   "zero_v4",
+		domain: "0" + ipv4Suffix,
 	}, {
-		want:    testIPv6Pref,
-		name:    "whole_v6",
-		domain:  ipv6RevGood,
-		wantErr: "",
+		want:   emptyV4Pref,
+		name:   "empty_v4",
+		domain: ipv4Suffix[1:],
 	}, {
-		want:    testIPv6PartPref,
-		name:    "partial_v6",
-		domain:  ipv6RevGoodSuffix,
-		wantErr: "",
-	}, {
-		want:    testIPv6Pref,
-		name:    "whole_v6_within_domain",
-		domain:  "g." + ipv6RevGood,
-		wantErr: "",
-	}, {
-		want:    testIPv6Pref,
-		name:    "whole_v6_additional_label",
-		domain:  "1." + ipv6RevGood,
-		wantErr: "",
-	}, {
-		want:    testIPv6PartPref,
-		name:    "partial_v6_within_domain",
-		domain:  "l." + ipv6RevGoodSuffix,
-		wantErr: "",
-	}, {
-		want:    emptyV6Pref,
-		name:    "empty_v6",
-		domain:  ipv6Suffix[1:],
-		wantErr: ``,
-	}, {
-		want:    emptyV6Pref,
-		name:    "empty_v6_within_domain",
-		domain:  "g" + ipv6Suffix,
-		wantErr: ``,
+		want:   emptyV4Pref,
+		name:   "empty_v4_within_domain",
+		domain: "a" + ipv4Suffix,
 	}}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			subnet, err := netutil.ExtractReversedAddr(tc.domain)
-			if tc.wantErr != "" {
-				assert.ErrorAs(t, err, new(*netutil.AddrError))
-				assert.EqualError(t, err, tc.wantErr)
-			} else {
-				assert.NoError(t, err)
-			}
-
-			assert.Equal(t, tc.want, subnet)
+			subtestExtractReversedAddr(t, tc.domain, tc.want, "")
 		})
 	}
+}
+
+func TestExtractReversedAddr_v6(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		want   netip.Prefix
+		name   string
+		domain string
+	}{{
+		want:   testIPv6Pref,
+		name:   "whole_v6",
+		domain: ipv6RevGood,
+	}, {
+		want:   testIPv6PartPref,
+		name:   "partial_v6",
+		domain: ipv6RevGoodSuffix,
+	}, {
+		want:   testIPv6Pref,
+		name:   "whole_v6_within_domain",
+		domain: "g." + ipv6RevGood,
+	}, {
+		want:   testIPv6Pref,
+		name:   "whole_v6_additional_label",
+		domain: "1." + ipv6RevGood,
+	}, {
+		want:   testIPv6PartPref,
+		name:   "partial_v6_within_domain",
+		domain: "l." + ipv6RevGoodSuffix,
+	}, {
+		want:   emptyV6Pref,
+		name:   "empty_v6",
+		domain: ipv6Suffix[1:],
+	}, {
+		want:   emptyV6Pref,
+		name:   "empty_v6_within_domain",
+		domain: "g" + ipv6Suffix,
+	}, {
+		want:   emptyV6Pref,
+		name:   "double_zero_v6",
+		domain: "00" + ipv6Suffix,
+	}, {
+		want:   emptyV6Pref,
+		name:   "double_hex_v6",
+		domain: "ab" + ipv6Suffix,
+	}, {
+		want:   netip.PrefixFrom(netip.MustParseAddr("dc00::"), 8),
+		name:   "double_hex_v6_within_domain",
+		domain: "ab.c.d" + ipv6Suffix,
+	}, {
+		want:   emptyV6Pref,
+		name:   "double_hex_multi_label_v6",
+		domain: "dead" + ipv6Suffix,
+	}, {
+		want:   emptyV6Pref,
+		name:   "mixed_v6_label",
+		domain: "g0" + ipv6Suffix,
+	}, {
+		want:   emptyV6Pref,
+		name:   "mixed_v6_label_reversed",
+		domain: "0g" + ipv6Suffix,
+	}, {
+		want:   netip.PrefixFrom(netip.IPv6Unspecified(), 4),
+		name:   "double_zero_v6_within_domain",
+		domain: "00.0" + ipv6Suffix,
+	}, {
+		want:   testIPv6PartPref,
+		name:   "whole_v6_additional_double_hex_label",
+		domain: ipv6NetRevHex,
+	}}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			subtestExtractReversedAddr(t, tc.domain, tc.want, "")
+		})
+	}
+}
+
+func TestExtractReversedAddr_error(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name    string
+		domain  string
+		wantErr string
+	}{{
+		name:   "not_an_arpa",
+		domain: "some.domain.name.",
+		wantErr: `bad arpa domain name "some.domain.name": ` +
+			`not a reversed ip network`,
+	}, {
+		name:   "bad_domain_name",
+		domain: "abc.123.",
+		wantErr: `bad arpa domain name "abc.123": ` +
+			`bad top-level domain name label "123": all octets are numeric`,
+	}, {
+		name:   "almost_arpa_v4",
+		domain: "4.3.2.1.not-in-addr.arpa",
+		wantErr: `bad arpa domain name "4.3.2.1.not-in-addr.arpa": ` +
+			`not a reversed ip network`,
+	}, {
+		name:    "almost_arpa_v4_no_dot",
+		domain:  "xin-addr.arpa",
+		wantErr: `bad arpa domain name "xin-addr.arpa": not a reversed ip network`,
+	}, {
+		name:   "almost_arpa_v6",
+		domain: "a.b.c.not-ip6.arpa",
+		wantErr: `bad arpa domain name "a.b.c.not-ip6.arpa": ` +
+			`not a reversed ip network`,
+	}, {
+		name:    "almost_arpa_v6_no_dot",
+		domain:  "xip6.arpa",
+		wantErr: `bad arpa domain name "xip6.arpa": not a reversed ip network`,
+	}}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			subtestExtractReversedAddr(t, tc.domain, netip.Prefix{}, tc.wantErr)
+		})
+	}
+}
+
+// subtestExtractReversedAddr is the subtest for the following tests:
+//   - [TestExtractReversedAddr_v4]
+//   - [TestExtractReversedAddr_v6]
+//   - [TestExtractReversedAddr_error]
+func subtestExtractReversedAddr(t *testing.T, in string, want netip.Prefix, wantErr string) {
+	subnet, err := netutil.ExtractReversedAddr(in)
+	if wantErr != "" {
+		assert.ErrorAs(t, err, new(*netutil.AddrError))
+		assert.EqualError(t, err, wantErr)
+	} else {
+		assert.NoError(t, err)
+	}
+
+	assert.Equal(t, want, subnet)
 }
 
 func BenchmarkSubnetFromReversedAddr(b *testing.B) {
@@ -701,25 +793,20 @@ func BenchmarkSubnetFromReversedAddr(b *testing.B) {
 				prefix, err = netutil.PrefixFromReversedAddr(bc.in)
 			}
 
-			require.NotNil(b, prefix)
+			require.NotZero(b, prefix)
 			require.NoError(b, err)
 		})
 	}
 
 	// Most recent results:
-	//	goos: linux
-	//	goarch: amd64
+	//	goos: darwin
+	//	goarch: arm64
 	//	pkg: github.com/AdguardTeam/golibs/netutil
-	//	cpu: AMD Ryzen 7 PRO 4750U with Radeon Graphics
-	//	BenchmarkSubnetFromReversedAddr
-	//	BenchmarkSubnetFromReversedAddr/ipv4_single_addr
-	//	BenchmarkSubnetFromReversedAddr/ipv4_single_addr-16         	 3429879	       321.1 ns/op	       0 B/op	       0 allocs/op
-	//	BenchmarkSubnetFromReversedAddr/ipv4_subnet
-	//	BenchmarkSubnetFromReversedAddr/ipv4_subnet-16              	 6412760	       186.3 ns/op	       0 B/op	       0 allocs/op
-	//	BenchmarkSubnetFromReversedAddr/ipv6_single_addr
-	//	BenchmarkSubnetFromReversedAddr/ipv6_single_addr-16         	  790614	      1449 ns/op	       0 B/op	       0 allocs/op
-	//	BenchmarkSubnetFromReversedAddr/ipv6_subnet
-	//	BenchmarkSubnetFromReversedAddr/ipv6_subnet-16              	 1381117	       817.3 ns/op	       0 B/op	       0 allocs/op
+	//	cpu: Apple M4 Pro
+	//	BenchmarkSubnetFromReversedAddr/ipv4_single_addr-14         	 5955076	       185.8 ns/op	       0 B/op	       0 allocs/op
+	//	BenchmarkSubnetFromReversedAddr/ipv4_subnet-14              	12372020	        96.58 ns/op	       0 B/op	       0 allocs/op
+	//	BenchmarkSubnetFromReversedAddr/ipv6_single_addr-14         	 1000000	      1094 ns/op	       0 B/op	       0 allocs/op
+	//	BenchmarkSubnetFromReversedAddr/ipv6_subnet-14              	 2030690	       592.3 ns/op	       0 B/op	       0 allocs/op
 }
 
 func BenchmarkExtractReversedAddr(b *testing.B) {
@@ -760,7 +847,7 @@ func BenchmarkExtractReversedAddr(b *testing.B) {
 				prefix, err = netutil.ExtractReversedAddr(bc.in)
 			}
 
-			require.NotNil(b, prefix)
+			require.NotZero(b, prefix)
 			require.NoError(b, err)
 		})
 	}
@@ -769,11 +856,52 @@ func BenchmarkExtractReversedAddr(b *testing.B) {
 	//	goos: darwin
 	//	goarch: arm64
 	//	pkg: github.com/AdguardTeam/golibs/netutil
-	//	cpu: Apple M1 Pro
-	//	BenchmarkExtractReversedAddr/ipv4_root-8         	13283544	        89.83 ns/op	       0 B/op	       0 allocs/op
-	//	BenchmarkExtractReversedAddr/ipv4_subnet-8       	 7445521	       160.6 ns/op	       0 B/op	       0 allocs/op
-	//	BenchmarkExtractReversedAddr/ipv4_subnet_within_domain-8         	 5402799	       220.6 ns/op	       0 B/op	       0 allocs/op
-	//	BenchmarkExtractReversedAddr/ipv6_root-8                         	13672136	        87.12 ns/op	       0 B/op	       0 allocs/op
-	//	BenchmarkExtractReversedAddr/ipv6_subnet-8                       	 1000000	      1019 ns/op	       0 B/op	       0 allocs/op
-	//	BenchmarkExtractReversedAddr/ipv6_subnet_within_domain-8         	 1000000	      1038 ns/op	       0 B/op	       0 allocs/op
+	//	cpu: Apple M4 Pro
+	//	BenchmarkExtractReversedAddr/ipv4_root-14         	16398978	        68.62 ns/op	       0 B/op	       0 allocs/op
+	//	BenchmarkExtractReversedAddr/ipv4_subnet-14       	11988604	       101.8 ns/op	       0 B/op	       0 allocs/op
+	//	BenchmarkExtractReversedAddr/ipv4_subnet_within_domain-14         	 9241603	       132.8 ns/op	       0 B/op	       0 allocs/op
+	//	BenchmarkExtractReversedAddr/ipv6_root-14                         	17642733	        68.05 ns/op	       0 B/op	       0 allocs/op
+	//	BenchmarkExtractReversedAddr/ipv6_subnet-14                       	 1889029	       639.2 ns/op	       0 B/op	       0 allocs/op
+	//	BenchmarkExtractReversedAddr/ipv6_subnet_within_domain-14         	 1701994	       701.9 ns/op	       0 B/op	       0 allocs/op
+}
+
+func FuzzExtractReversedAddr(f *testing.F) {
+	for _, seed := range []string{
+		``,
+		`.`,
+		`ip6.arpa`,
+		`in-addr.arpa`,
+		ipv4RevGood,
+		ipv4NetRevGood,
+		ipv6RevGood,
+		ipv6NetRevGood,
+		`g` + ipv6Suffix,
+		`00.ip6.arpa`,
+		`ab.ip6.arpa`,
+		`g0.ip6.arpa`,
+		`00.0.ip6.arpa`,
+		`xip6.arpa`,
+		`00.in-addr.arpa`,
+		`256.in-addr.arpa`,
+		`05.in-addr.arpa`,
+		`abc.in-addr.arpa`,
+		`xin-addr.arpa`,
+		`dead.ip6.arpa`,
+		`ab.c.d.ip6.arpa`,
+		ipv6NetRevHex,
+	} {
+		f.Add(seed)
+	}
+
+	f.Fuzz(func(t *testing.T, input string) {
+		pref, err := netutil.ExtractReversedAddr(input)
+		if err != nil {
+			assert.ErrorAs(t, err, new(*netutil.AddrError))
+			assert.False(t, pref.IsValid())
+
+			return
+		}
+
+		assert.NotZero(t, pref)
+	})
 }

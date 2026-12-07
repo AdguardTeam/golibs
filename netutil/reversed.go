@@ -219,9 +219,9 @@ func ipv4NetFromReversed(arpa string) (pref netip.Prefix, err error) {
 		if err != nil {
 			// Don't wrap the error, since it's informative enough as is.
 			return netip.Prefix{}, err
-		} else if octet64 != 0 && addr[octetIdx] == '0' {
+		} else if len(addr[octetIdx:]) > 1 && addr[octetIdx] == '0' {
 			// Octets of an ARPA domain name shouldn't contain leading zero
-			// except an octet itself equals zero.
+			// except the octet "0" itself.
 			//
 			// See RFC 1035 Section 3.5.
 			//
@@ -382,8 +382,8 @@ func PrefixFromReversedAddr(arpa string) (p netip.Prefix, err error) {
 }
 
 // indexFirstV4Label returns the index at which the reversed IPv4 address starts
-// within domain.  domain must be a valid ARPA IPv4 domain name.  idx is never
-// negative.
+// within domain.  domain must be a valid domain name in a lower case.  idx is
+// never negative.
 func indexFirstV4Label(domain string) (idx int) {
 	idx = len(domain) - len(arpaV4Suffix) + 1
 	for labelsNum := 0; labelsNum < net.IPv4len && idx > 0; labelsNum++ {
@@ -399,13 +399,14 @@ func indexFirstV4Label(domain string) (idx int) {
 }
 
 // indexFirstV6Label returns the index at which the reversed IPv6 address starts
-// within domain.  domain must be a valid ARPA IPv6 domain name.  idx is never
-// negative.
+// within domain.  domain must be a valid domain name in a lower case.  idx is
+// never negative.
 func indexFirstV6Label(domain string) (idx int) {
 	idx = len(domain) - len(arpaV6Suffix) + 1
 	for labelsNum := 0; labelsNum < net.IPv6len*2 && idx > 0; labelsNum++ {
-		curIdx := idx - len("a.")
-		if curIdx > 1 && domain[curIdx-1] != '.' || !isValidHexString(domain[curIdx:curIdx+1]) {
+		curIdx := strings.LastIndexByte(domain[:idx-1], '.') + 1
+		label := domain[curIdx : idx-1]
+		if len(label) != 1 || !isValidHexString(label) {
 			break
 		}
 
@@ -451,7 +452,7 @@ func ExtractReversedAddr(domain string) (pref netip.Prefix, err error) {
 		return netip.Prefix{}, ErrNotAReversedSubnet
 	}
 
-	if domLen := len(domain); domLen <= sufLen || domain[domLen-sufLen] == '.' {
+	if domLen := len(domain); domLen < sufLen || domain[domLen-sufLen] == '.' {
 		arpa := domain[indexFirstLabel(domain):]
 
 		return parseSubnet(arpa)

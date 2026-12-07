@@ -58,6 +58,7 @@ while read -r pkg fuzzname; do
 done <<-'EOF'
 	./timeutil  FuzzDuration_МarshalText_roundTrip
 	./timeutil  FuzzDuration_UnmarshalText
+	./netutil   FuzzExtractReversedAddr
 	./netutil   FuzzIsValidHostname$
 	./netutil   FuzzIsValidHostnameLabel
 	./netutil   FuzzIsValidIPPortString
