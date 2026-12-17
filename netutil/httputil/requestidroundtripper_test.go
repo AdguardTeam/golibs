@@ -5,12 +5,14 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/AdguardTeam/golibs/httphdr"
 	"github.com/AdguardTeam/golibs/netutil/httputil"
+	"github.com/AdguardTeam/golibs/netutil/urlutil"
 	"github.com/AdguardTeam/golibs/requestid"
 	"github.com/AdguardTeam/golibs/testutil"
 	"github.com/AdguardTeam/golibs/testutil/fakeio"
@@ -97,50 +99,52 @@ func TestRequestIDRoundTripper_race(t *testing.T) {
 	t.Parallel()
 
 	const (
-		durWaitMax        = testTimeout / 10
-		numGoroutine      = 1_000
-		numServerRedirect = 10
-		numServer         = 10
+		durWaitMax     = testTimeout / 10
+		numGoroutine   = 1_000
+		redirectPath   = "/redirect"
+		healthCheckURL = "/health-check"
 	)
 
-	srvURLs := make([]string, numServer)
-	for i := range numServer {
-		s := httptest.NewTestServer(t, httputil.HealthCheckHandler)
-		s.Start()
-		srvURLs[i] = s.URL
-	}
+	// NOTE:  Do not call [httptest.Server.Start] on s, since it starts a real
+	// loopback TCP listener.  Use the in-memory network provided by
+	// [httptest.Server] instead, so that the test doesn't exhaust the ephemeral
+	// port range.
+	mux := http.NewServeMux()
+	mux.Handle(redirectPath, http.RedirectHandler(healthCheckURL, http.StatusTemporaryRedirect))
+	mux.Handle(healthCheckURL, httputil.HealthCheckHandler)
 
-	srvRedirURLs := make([]string, numServerRedirect)
-	for i := range numServerRedirect {
-		srvURL := srvURLs[i]
-		s := httptest.NewTestServer(t, http.RedirectHandler(srvURL, http.StatusTemporaryRedirect))
-		s.Start()
-		srvRedirURLs[i] = s.URL
-	}
+	s := httptest.NewTestServer(t, mux)
+	// Don't use the real server URL, as according to [httptest.Server.URL] any
+	// address may be used in case of in-memory network.
+	srvURL := (&url.URL{
+		Scheme: urlutil.SchemeHTTP,
+		Host:   testServerName,
+		Path:   redirectPath,
+	}).String()
 
 	rt := httputil.NewRequestIDRoundTripper(&httputil.RequestIDRoundTripperConfig{
-		Transport: http.DefaultTransport,
+		Transport: s.Client().Transport,
 		Generate:  true,
 	})
 
 	c := &http.Client{
 		Transport: rt,
-		// TODO(a.garipov):  Find ways to improve the performance on CI.
-		Timeout: testTimeout * 10,
+		Timeout:   testTimeout,
 	}
 
 	wg := &sync.WaitGroup{}
-	for i := range numGoroutine {
+	pt := testutil.NewPanicT(t)
+
+	for range numGoroutine {
 		wg.Go(func() {
 			time.Sleep(rand.N(durWaitMax))
-			u := srvRedirURLs[i%numServerRedirect]
 
-			resp, err := c.Get(u)
-			require.NotNil(t, resp)
-			require.NoError(t, err)
+			resp, err := c.Get(srvURL)
+			require.NoError(pt, err)
+			require.NotNil(pt, resp)
 
 			err = resp.Body.Close()
-			require.NoError(t, err)
+			require.NoError(pt, err)
 		})
 	}
 
