@@ -3,7 +3,7 @@
 # This comment is used to simplify checking local copies of the Dockerfile.
 # Bump this number every time a significant change is made to this Dockerfile.
 #
-# AdGuard-Project-Version: 14
+# AdGuard-Project-Version: 15
 
 # Dockerfile guidelines:
 #
@@ -26,8 +26,11 @@
 #
 # 6. Add a CACHE_BUSTER argument to stages to be able to rerun the stages if
 #    needed.  Keep it in sync with the files in .github/workflows/.
+#
+# 7. Check your Dockerfile with hadolint.  It's not obligatory, but it helps
+#    avoiding common issues.
 
-ARG BASE_IMAGE=adguard/go-builder:1.27.4--1
+ARG BASE_IMAGE=adguard/go-builder:1.27.5--1
 
 # The dependencies stage is needed to install packages and tool dependencies.
 # This is also where binaries like osslsigncode, which may be required for tests
@@ -36,16 +39,18 @@ ARG BASE_IMAGE=adguard/go-builder:1.27.4--1
 # Use fake BRANCH and REVISION values to both prevent git calls and also not
 # ruin the caching with ARGs.
 #
-# NOTE:  Only ADD the files required to install the dependencies.
+# NOTE:  Only COPY the files required to install the dependencies.
 FROM "$BASE_IMAGE" AS dependencies
-ADD Makefile go.mod go.sum /app/
-ADD scripts /app/scripts
+COPY Makefile go.mod go.sum /app/
+COPY scripts /app/scripts
 WORKDIR /app
 RUN \
 	--mount=type=cache,id=gocache,target=/root/.cache/go-build \
 	--mount=type=cache,id=gopath,target=/go \
 <<-'EOF'
+#!/bin/sh
 set -e -f -u -x
+if (set -o 'pipefail') ; then set -o 'pipefail' ; fi
 make \
 	BRANCH='master' \
 	REVISION='0000000000000000000000000000000000000000' \
@@ -67,13 +72,15 @@ EOF
 # output by the "run_linter -e" checks in ./scripts/make/go-lint.sh.  This may
 # happen in CI, where builds may receive a fresh cache mount.
 FROM dependencies AS linter
-ADD . /app
+COPY . /app
 WORKDIR /app
 RUN \
 	--mount=type=cache,id=gocache,target=/root/.cache/go-build \
 	--mount=type=cache,id=gopath,target=/go \
 <<-'EOF'
-set -e -f -o 'pipefail' -u -x
+#!/bin/sh
+set -e -f -u -x
+if (set -o 'pipefail') ; then set -o 'pipefail' ; fi
 export GOMAXPROCS=2
 make \
 	BRANCH='master' \
@@ -91,7 +98,7 @@ make \
 EOF
 
 # linter-exporter exports the test result to the host machine so that it could
-# parse and analyze it.  This stage should only used in a CI.
+# parse and analyze it.  This stage should only be used in a CI.
 FROM scratch AS linter-exporter
 ARG CACHE_BUSTER=0
 COPY --from=linter /lint-output.txt /lint-output.txt
@@ -118,6 +125,7 @@ RUN \
 	--mount=type=cache,id=gopath,target=/go \
 <<-'EOF'
 set -e -f -o 'pipefail' -u -x
+if (set -o 'pipefail') ; then set -o 'pipefail' ; fi
 export GOMAXPROCS=2
 
 redis_server_pidfile='redis-server.pid'
