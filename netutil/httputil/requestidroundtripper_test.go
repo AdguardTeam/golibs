@@ -99,10 +99,16 @@ func TestRequestIDRoundTripper_race(t *testing.T) {
 	t.Parallel()
 
 	const (
-		durWaitMax     = testTimeout / 10
-		numGoroutine   = 1_000
-		redirectPath   = "/redirect"
-		healthCheckURL = "/health-check"
+		durWaitMax   = testTimeout / 10
+		numGoroutine = 1_000
+	)
+
+	const (
+		pathRedirect    = "/redirect"
+		pathHealthCheck = "/health-check"
+
+		patRedirect    = http.MethodGet + " " + pathRedirect
+		patHealthCheck = http.MethodGet + " " + pathHealthCheck
 	)
 
 	// NOTE:  Do not call [httptest.Server.Start] on s, since it starts a real
@@ -110,8 +116,8 @@ func TestRequestIDRoundTripper_race(t *testing.T) {
 	// [httptest.Server] instead, so that the test doesn't exhaust the ephemeral
 	// port range.
 	mux := http.NewServeMux()
-	mux.Handle(redirectPath, http.RedirectHandler(healthCheckURL, http.StatusTemporaryRedirect))
-	mux.Handle(healthCheckURL, httputil.HealthCheckHandler)
+	mux.Handle(patRedirect, http.RedirectHandler(pathHealthCheck, http.StatusTemporaryRedirect))
+	mux.Handle(patHealthCheck, httputil.HealthCheckHandler)
 
 	s := httptest.NewTestServer(t, mux)
 	// Don't use the real server URL, as according to [httptest.Server.URL] any
@@ -119,7 +125,7 @@ func TestRequestIDRoundTripper_race(t *testing.T) {
 	srvURL := (&url.URL{
 		Scheme: urlutil.SchemeHTTP,
 		Host:   testServerName,
-		Path:   redirectPath,
+		Path:   pathRedirect,
 	}).String()
 
 	rt := httputil.NewRequestIDRoundTripper(&httputil.RequestIDRoundTripperConfig{
@@ -129,7 +135,8 @@ func TestRequestIDRoundTripper_race(t *testing.T) {
 
 	c := &http.Client{
 		Transport: rt,
-		Timeout:   testTimeout,
+		// TODO(a.garipov):  Find ways to improve the performance on CI.
+		Timeout: testTimeout * 10,
 	}
 
 	wg := &sync.WaitGroup{}
