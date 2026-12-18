@@ -16,5 +16,7 @@ if [ "$verbose" -gt '0' ]; then
 fi
 
 markdownlint \
+	./CONTRIBUTING.md \
 	./README.md \
+	./SECURITY.md \
 	;
