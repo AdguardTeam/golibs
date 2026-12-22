@@ -34,37 +34,41 @@ func TestAppendNormalizedMAC(t *testing.T) {
 		mac:  []byte("00:01:02:0a:0b:0c"),
 		want: []byte("00:01:02:0a:0b:0c"),
 	}, {
+		name: "padded_mac_eui64",
+		mac:  []byte("00:01:02:0a:0b:0c:0d:0e"),
+		want: []byte("00:01:02:0a:0b:0c:0d:0e"),
+	}, {
 		name: "all_zeros_mac_eui48",
 		mac:  []byte("0:0:0:0:0:0"),
 		want: []byte("00:00:00:00:00:00"),
 	}, {
 		name: "empty_mac",
 		mac:  []byte(""),
-		want: nil,
+		want: []byte(""),
 	}, {
 		name: "trailing_separator",
 		mac:  []byte("00:01:02:03:04:"),
-		want: nil,
+		want: []byte("00:01:02:03:04:"),
 	}, {
 		name: "leading_separator",
 		mac:  []byte(":00:01:02:03:04"),
-		want: nil,
+		want: []byte(":00:01:02:03:04"),
 	}, {
 		name: "consecutive_separators",
 		mac:  []byte("00::01:02:03:04"),
-		want: nil,
+		want: []byte("00::01:02:03:04"),
 	}, {
 		name: "too_few_octets",
 		mac:  []byte("00:01:02:03:04"),
-		want: nil,
+		want: []byte("00:01:02:03:04"),
 	}, {
 		name: "too_many_octets",
 		mac:  []byte("00:01:02:03:04:05:06"),
-		want: nil,
+		want: []byte("00:01:02:03:04:05:06"),
 	}, {
 		name: "octet_longer_than_two_characters",
 		mac:  []byte("000:01:02:03:04:05"),
-		want: nil,
+		want: []byte("000:01:02:03:04:05"),
 	}}
 
 	for _, tc := range testCases {
@@ -125,13 +129,14 @@ func BenchmarkAppendNormalizedMAC(b *testing.B) {
 	//	goarch: amd64
 	//	pkg: github.com/AdguardTeam/golibs/netutil/arp
 	//	cpu: AMD Ryzen AI 7 PRO 350 w/ Radeon 860M
-	//	BenchmarkAppendNormalizedMAC/unpadded_eui48_mac-16              91509068                12.75 ns/op            0 B/op          0 allocs/op
-	//	BenchmarkAppendNormalizedMAC/unpadded_eui64_mac-16              79294602                15.21 ns/op            0 B/op          0 allocs/op
-	//	BenchmarkAppendNormalizedMAC/valid_eui48_mac-16                 721282605                1.464 ns/op           0 B/op          0 allocs/op
-	//	BenchmarkAppendNormalizedMAC/valid_eui64_mac-16                 729862482                1.449 ns/op           0 B/op          0 allocs/op
-	//	BenchmarkAppendNormalizedMAC/valid_hex_only_eui48_mac-16        792406693                1.451 ns/op           0 B/op          0 allocs/op
+	//	BenchmarkAppendNormalizedMAC/unpadded_eui48_mac-16              96905155                12.37 ns/op            0 B/op          0 allocs/op
+	//	BenchmarkAppendNormalizedMAC/unpadded_eui64_mac-16              71617351                15.51 ns/op            0 B/op          0 allocs/op
+	//	BenchmarkAppendNormalizedMAC/valid_eui48_mac-16                 71678571                16.51 ns/op            0 B/op          0 allocs/op
+	//	BenchmarkAppendNormalizedMAC/valid_eui64_mac-16                 56390396                21.45 ns/op            0 B/op          0 allocs/op
+	//	BenchmarkAppendNormalizedMAC/valid_hex_only_eui48_mac-16        72246082                16.71 ns/op            0 B/op          0 allocs/op
 }
 
+// TODO(m.kazantsev):  !! This code might be low-quality.  Reinspect.
 func FuzzAppendNormalizedMAC(f *testing.F) {
 	f.Add("00:11:22:33:44:55")
 	f.Add("00:11:22:33:44:55:66:77")
@@ -149,25 +154,62 @@ func FuzzAppendNormalizedMAC(f *testing.F) {
 	f.Add("aa:bb:cc:dd:ee:fff")
 	f.Add("aa:bb:cc:dd:ee:ff:")
 	f.Add("aa:bb:cc:dd:ee:ff:00:11")
+	f.Add("00:11:2:3:4:5:6:7")
+	f.Add("0:0:0:0:0:1B")
+	f.Add("00:00:00:00:00:1B")
 
 	f.Fuzz(func(t *testing.T, mac string) {
+		parts := strings.Split(mac, ":")
+		validInput := isValidInput(parts)
+
 		dst := make([]byte, 0, 23)
 		got := appendNormalizedMAC([]byte(mac), dst)
-
-		if len(mac) == 17 || len(mac) == 23 {
+		if !validInput {
 			require.Equal(t, []byte(mac), got)
+
 			return
 		}
 
-		if got == nil {
-			return
-		}
+		partsGot := strings.Split(string(got), ":")
+		require.Len(t, partsGot, len(parts))
 
-		parts := strings.Split(string(got), ":")
-		require.True(t, len(parts) == 6 || len(parts) == 8)
-
-		for _, part := range parts {
-			require.Len(t, part, 2)
-		}
+		validateParts(t, parts, partsGot)
 	})
+}
+
+// isValidInput checks whether the given MAC address parts are a valid input for
+// normalization.
+func isValidInput(parts []string) (ok bool) {
+	if len(parts) != 6 && len(parts) != 8 {
+		return false
+	}
+
+	for _, part := range parts {
+		if len(part) != 1 && len(part) != 2 {
+			return false
+		}
+	}
+
+	return true
+}
+
+// validateParts is a test helper, which checks that each part of the normalized
+// MAC address matches the expected format.
+func validateParts(tb testing.TB, wantParts, gotParts []string) {
+	tb.Helper()
+
+	for i, part := range gotParts {
+		require.Len(tb, part, 2)
+
+		switch len(wantParts[i]) {
+		case 1:
+			require.Equal(tb, byte('0'), part[0])
+			require.Equal(tb, wantParts[i][0], part[1])
+		case 2:
+			require.Equal(tb, wantParts[i][0], part[0])
+			require.Equal(tb, wantParts[i][1], part[1])
+		default:
+			tb.Fatalf("unexpected part length: %d", len(wantParts[i]))
+		}
+	}
 }

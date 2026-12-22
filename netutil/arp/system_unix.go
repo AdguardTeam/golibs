@@ -87,19 +87,9 @@ func validatedHostname(ctx context.Context, logger *slog.Logger, h string) (host
 
 // appendNormalizedMAC appends a normalized MAC address from orig to dst by
 // adding a leading zero to one-character octets.  It does not validate hex
-// digits.  Unsupported formats results in a nil return value.  The following
-// MAC address formats are supported and returned as-is:
-//   - EUI-48 (e.g., "00:11:22:33:44:55")
-//   - EUI-64 (e.g., "AA:BB:CC:DD:EE:FF:00:11")
-//
-// The main purpose of this function is to normalize EUI-48 and EUI-64 MAC
-// addresses with single-character octets by adding leading zeros, as some
-// operating systems may output MAC addresses in this format.
+// digits.  Unsupported formats result in the original input being returned
+// as is.
 func appendNormalizedMAC(orig, dst []byte) (res []byte) {
-	if isValidMACLen(orig) {
-		return orig
-	}
-
 	var (
 		ok     bool
 		octets int
@@ -109,31 +99,23 @@ func appendNormalizedMAC(orig, dst []byte) (res []byte) {
 		if octets > 0 {
 			dst, i, ok = appendMACColon(dst, orig, i, octets)
 			if !ok {
-				return nil
+				return orig
 			}
 		}
 
 		dst, i, ok = appendMACOctet(dst, orig, i)
 		if !ok {
-			return nil
+			return orig
 		}
 
 		octets++
 	}
 
 	if !isValidOctetLen(octets) {
-		return nil
+		return orig
 	}
 
 	return dst
-}
-
-// isValidMACLen returns true if the length of the MAC address is valid.  The
-// supported lengths are:
-//   - 17 for EUI-48
-//   - 23 for EUI-64.
-func isValidMACLen(mac []byte) (ok bool) {
-	return len(mac) == 17 || len(mac) == 23
 }
 
 // isValidOctetLen returns true if the number of octets corresponds to a valid
