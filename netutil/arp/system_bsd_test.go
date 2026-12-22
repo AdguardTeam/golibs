@@ -11,6 +11,7 @@ import (
 
 // testOutputARP is sample output from "arp -a" on macOS and FreeBSD.
 const testOutputARP = `
+unpadded.mac (192.0.2.2) at b:d:f:b:d:f on el0 ifscope [ethernet]
 invalid.mac (` + testIPv4StrOther + `) at 12:34:56:78:910 on el0 ifscope [ethernet]
 invalid.ip  (` + testIPv4StrInvalid + `) at ab:cd:ef:ab:cd:12 on ek0 ifscope [ethernet]
 invalid.fmt 1 at 12:cd:ef:ab:cd:ef on er0 ifscope [ethernet]
