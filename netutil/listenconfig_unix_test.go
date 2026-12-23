@@ -1,4 +1,4 @@
-//go:build darwin || linux
+//go:build darwin || freebsd || linux || openbsd
 
 package netutil_test
 

@@ -1,4 +1,4 @@
-//go:build darwin || linux
+//go:build darwin || freebsd || linux || openbsd
 
 package netutil_test
 
@@ -17,6 +17,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TODO(f.setrakov): Add more precise tests to ensure correct IP selection using
+// OOB data.
 func TestSessionPacketConn(t *testing.T) {
 	t.Parallel()
 

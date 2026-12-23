@@ -130,6 +130,7 @@ underscores() {
 			'!' '(' \
 			-name '*_bsd.go' \
 			-o -name '*_darwin.go' \
+			-o -name '*_freebsd.go' \
 			-o -name '*_generate.go' \
 			-o -name '*_linux.go' \
 			-o -name '*_openbsd.go' \

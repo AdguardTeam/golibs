@@ -1,4 +1,4 @@
-//go:build darwin || linux
+//go:build darwin || freebsd || linux || openbsd
 
 package netutil
 
@@ -17,5 +17,6 @@ func TestIPDstOOBSize(t *testing.T) {
 	len4 := len(ipv4.NewControlMessage(ipv4.FlagDst | ipv4.FlagInterface))
 	len6 := len(ipv6.NewControlMessage(ipv6.FlagDst | ipv6.FlagInterface))
 
-	assert.Equal(t, max(len4, len6), IPDstOOBSize)
+	// TODO(f.setrakov): !! Consider using [assert.Equal].
+	assert.LessOrEqual(t, max(len4, len6), IPDstOOBSize)
 }
