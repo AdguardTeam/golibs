@@ -56,17 +56,18 @@ while read -r pkg fuzzname; do
 		"$pkg" \
 		;
 done <<-'EOF'
-	./timeutil  FuzzDuration_МarshalText_roundTrip
-	./timeutil  FuzzDuration_UnmarshalText
-	./netutil   FuzzExtractReversedAddr
-	./netutil   FuzzIsValidHostname$
-	./netutil   FuzzIsValidHostnameLabel
-	./netutil   FuzzIsValidIPPortString
-	./netutil   FuzzIsValidIPPrefixString
-	./netutil   FuzzIsValidIPString
-	./netutil   FuzzIsValidMACString
-	./hostsfile FuzzParse
-	./hostsfile FuzzRecord_UnmarshalText
-	./netutil   FuzzSubnetSet_Contains_v4
-	./netutil   FuzzSubnetSet_Contains_v6
+	./hostsfile     FuzzParse
+	./hostsfile     FuzzRecord_UnmarshalText
+	./netutil       FuzzExtractReversedAddr
+	./netutil       FuzzIsValidHostname$
+	./netutil       FuzzIsValidHostnameLabel
+	./netutil       FuzzIsValidIPPortString
+	./netutil       FuzzIsValidIPPrefixString
+	./netutil       FuzzIsValidIPString
+	./netutil       FuzzIsValidMACString
+	./netutil       FuzzSubnetSet_Contains_v4
+	./netutil       FuzzSubnetSet_Contains_v6
+	./netutil/arp   FuzzAppendNormalizedMAC
+	./timeutil      FuzzDuration_МarshalText_roundTrip
+	./timeutil      FuzzDuration_UnmarshalText
 EOF

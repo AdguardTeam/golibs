@@ -36,11 +36,12 @@ var testLogger = slogutil.NewDiscardLogger()
 
 // Common IP address strings for tests.
 const (
-	testIPv4Str        = "192.0.2.0"
-	testIPv6Str        = "2001:db8::2"
-	testIPv4StrOther   = "192.0.2.1"
-	testIPv6StrOther   = "2001:db8::3"
-	testIPv4StrInvalid = "192.0.2.256"
+	testIPv4Str         = "192.0.2.0"
+	testIPv6Str         = "2001:db8::2"
+	testIPv4StrOther    = "192.0.2.1"
+	testIPv6StrOther    = "2001:db8::3"
+	testIPv4StrInvalid  = "192.0.2.256"
+	testIPv4StrUnpadded = "192.0.2.2"
 )
 
 // Common IP addresses for tests.
