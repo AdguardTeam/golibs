@@ -15,59 +15,59 @@ func TestAppendNormalizedMAC(t *testing.T) {
 
 	testCases := []struct {
 		name string
-		mac  []byte
+		mac  string
 		want []byte
 	}{{
 		name: "unpadded_mac_eui48",
-		mac:  []byte("0:1:2:a:b:c"),
+		mac:  "0:1:2:a:b:c",
 		want: []byte("00:01:02:0a:0b:0c"),
 	}, {
 		name: "unpadded_mac_eui64",
-		mac:  []byte("0:1:2:a:b:c:d:e"),
+		mac:  "0:1:2:a:b:c:d:e",
 		want: []byte("00:01:02:0a:0b:0c:0d:0e"),
 	}, {
 		name: "unpadded_mac_eui48_mixed",
-		mac:  []byte("0:01:2:0a:b:c"),
+		mac:  "0:01:2:0a:b:c",
 		want: []byte("00:01:02:0a:0b:0c"),
 	}, {
 		name: "padded_mac_eui48",
-		mac:  []byte("00:01:02:0a:0b:0c"),
+		mac:  "00:01:02:0a:0b:0c",
 		want: []byte("00:01:02:0a:0b:0c"),
 	}, {
 		name: "padded_mac_eui64",
-		mac:  []byte("00:01:02:0a:0b:0c:0d:0e"),
+		mac:  "00:01:02:0a:0b:0c:0d:0e",
 		want: []byte("00:01:02:0a:0b:0c:0d:0e"),
 	}, {
 		name: "all_zeros_mac_eui48",
-		mac:  []byte("0:0:0:0:0:0"),
+		mac:  "0:0:0:0:0:0",
 		want: []byte("00:00:00:00:00:00"),
 	}, {
 		name: "empty_mac",
-		mac:  []byte(""),
+		mac:  "",
 		want: []byte(""),
 	}, {
 		name: "trailing_separator",
-		mac:  []byte("00:01:02:03:04:"),
+		mac:  "00:01:02:03:04:",
 		want: []byte("00:01:02:03:04:"),
 	}, {
 		name: "leading_separator",
-		mac:  []byte(":00:01:02:03:04"),
+		mac:  ":00:01:02:03:04",
 		want: []byte(":00:01:02:03:04"),
 	}, {
 		name: "consecutive_separators",
-		mac:  []byte("00::01:02:03:04"),
+		mac:  "00::01:02:03:04",
 		want: []byte("00::01:02:03:04"),
 	}, {
 		name: "too_few_octets",
-		mac:  []byte("00:01:02:03:04"),
+		mac:  "00:01:02:03:04",
 		want: []byte("00:01:02:03:04"),
 	}, {
 		name: "too_many_octets",
-		mac:  []byte("00:01:02:03:04:05:06"),
+		mac:  "00:01:02:03:04:05:06",
 		want: []byte("00:01:02:03:04:05:06"),
 	}, {
 		name: "octet_longer_than_two_characters",
-		mac:  []byte("000:01:02:03:04:05"),
+		mac:  "000:01:02:03:04:05",
 		want: []byte("000:01:02:03:04:05"),
 	}}
 
@@ -75,8 +75,8 @@ func TestAppendNormalizedMAC(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			dst := make([]byte, 0, 23)
-			got := appendNormalizedMAC(tc.mac, dst)
+			buf := make([]byte, 0, 23)
+			got := appendNormalizedMAC(buf, tc.mac)
 			assert.Equal(t, tc.want, got)
 		})
 	}
@@ -85,39 +85,39 @@ func TestAppendNormalizedMAC(t *testing.T) {
 func BenchmarkAppendNormalizedMAC(b *testing.B) {
 	benchCases := []struct {
 		name    string
-		mac     []byte
+		mac     string
 		wantMAC []byte
 	}{{
 		name:    "unpadded_eui48_mac",
-		mac:     []byte("0:1:2:a:b:c"),
+		mac:     "0:1:2:a:b:c",
 		wantMAC: []byte("00:01:02:0a:0b:0c"),
 	}, {
 		name:    "unpadded_eui64_mac",
-		mac:     []byte("0:1:2:a:b:c:d:e"),
+		mac:     "0:1:2:a:b:c:d:e",
 		wantMAC: []byte("00:01:02:0a:0b:0c:0d:0e"),
 	}, {
 		name:    "valid_eui48_mac",
-		mac:     []byte("00:01:02:0a:0b:0c"),
+		mac:     "00:01:02:0a:0b:0c",
 		wantMAC: []byte("00:01:02:0a:0b:0c"),
 	}, {
 		name:    "valid_eui64_mac",
-		mac:     []byte("00:01:02:0a:0b:0c:0d:0e"),
+		mac:     "00:01:02:0a:0b:0c:0d:0e",
 		wantMAC: []byte("00:01:02:0a:0b:0c:0d:0e"),
 	}, {
 		name:    "valid_hex_only_eui48_mac",
-		mac:     []byte("aa:bb:cc:dd:ee:ff"),
+		mac:     "aa:bb:cc:dd:ee:ff",
 		wantMAC: []byte("aa:bb:cc:dd:ee:ff"),
 	}}
 
 	for _, bc := range benchCases {
 		b.Run(bc.name, func(b *testing.B) {
 			var got []byte
-			dst := make([]byte, 0, 23)
+			buf := make([]byte, 0, 23)
 
 			b.ReportAllocs()
 
 			for b.Loop() {
-				got = appendNormalizedMAC(bc.mac, dst)
+				got = appendNormalizedMAC(buf, bc.mac)
 			}
 
 			assert.Equal(b, bc.wantMAC, got)
@@ -136,7 +136,6 @@ func BenchmarkAppendNormalizedMAC(b *testing.B) {
 	//	BenchmarkAppendNormalizedMAC/valid_hex_only_eui48_mac-16        72246082                16.71 ns/op            0 B/op          0 allocs/op
 }
 
-// TODO(m.kazantsev):  !! This code might be low-quality.  Reinspect.
 func FuzzAppendNormalizedMAC(f *testing.F) {
 	f.Add("00:11:22:33:44:55")
 	f.Add("00:11:22:33:44:55:66:77")
@@ -162,8 +161,8 @@ func FuzzAppendNormalizedMAC(f *testing.F) {
 		parts := strings.Split(mac, ":")
 		validInput := isValidInput(parts)
 
-		dst := make([]byte, 0, 23)
-		got := appendNormalizedMAC([]byte(mac), dst)
+		buf := make([]byte, 0, 23)
+		got := appendNormalizedMAC(buf, mac)
 		if !validInput {
 			require.Equal(t, []byte(mac), got)
 

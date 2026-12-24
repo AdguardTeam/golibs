@@ -5,25 +5,18 @@ package arp
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 
 	"github.com/AdguardTeam/golibs/errors"
 	"github.com/AdguardTeam/golibs/logutil/slogutil"
 	"github.com/AdguardTeam/golibs/netutil"
-	"github.com/AdguardTeam/golibs/syncutil"
 )
 
-// macBufferPool is a pool of pointers to byte slices with length zero and
-// capacity 23.  This capacity fits a normalized MAC address.  Callers must
-// return obtained values to the pool after use.
-var macBufferPool = syncutil.NewPool(
-	func() (b *[]byte) {
-		buf := make([]byte, 0, 23)
-
-		return &buf
-	},
-)
+// defaultMacBufSize is the default size of the buffer used for normalizing MAC
+// addresses.
+const defaultMacBufSize = 23
 
 // parseArp parses the output of the "arp -a -n" command.  It is suitable for
 // Linux, macOS and FreeBSD.  l and sc must not be nil.  The expected input
@@ -31,6 +24,8 @@ var macBufferPool = syncutil.NewPool(
 //
 //	hostname (192.0.2.0) at ab:cd:ef:ab:cd:ef [ether] on enp0s3
 func parseArp(ctx context.Context, l *slog.Logger, sc *bufio.Scanner) (ns []*Neighbor, err error) {
+	macBuf := make([]byte, 0, defaultMacBufSize)
+
 	for sc.Scan() {
 		ln := sc.Text()
 
@@ -47,22 +42,16 @@ func parseArp(ctx context.Context, l *slog.Logger, sc *bufio.Scanner) (ns []*Nei
 		macStr := fields[3]
 		host := validatedHostname(ctx, l, fields[0])
 
-		bufPtr := macBufferPool.Get()
-		buf := (*bufPtr)[:0]
-
-		mac := appendNormalizedMAC([]byte(macStr), buf)
+		buf := macBuf[:0]
+		mac := appendNormalizedMAC(buf, macStr)
 
 		var n *Neighbor
 		n, err = newNeighbor(host, ipStr[1:len(ipStr)-1], string(mac))
 		if err != nil {
-			macBufferPool.Put(bufPtr)
-
 			l.DebugContext(ctx, "parsing arp output", "line", ln, slogutil.KeyError, err)
 
 			continue
 		}
-
-		macBufferPool.Put(bufPtr)
 
 		ns = append(ns, n)
 	}
@@ -85,84 +74,70 @@ func validatedHostname(ctx context.Context, logger *slog.Logger, h string) (host
 	return h
 }
 
-// appendNormalizedMAC appends a normalized MAC address from orig to dst by
-// adding a leading zero to one-character octets.  It does not validate hex
-// digits.  Unsupported formats result in the original input being returned
-// as is.
-func appendNormalizedMAC(orig, dst []byte) (res []byte) {
-	var (
-		ok     bool
-		octets int
-	)
+// appendNormalizedMAC appends a normalized MAC address to orig by adding a
+// leading zero to one-character octets.  It returns the resulting byte slice.
+// If the input format is unsupported, the original input is returned as is.
+func appendNormalizedMAC(orig []byte, s string) (res []byte) {
+	res = orig
 
-	for i := 0; i < len(orig); {
-		if octets > 0 {
-			dst, i, ok = appendMACColon(dst, orig, i, octets)
-			if !ok {
-				return orig
+	n := strings.Count(s, ":")
+	if n != 5 && n != 7 {
+		return append(orig, s...)
+	}
+
+	current := [2]byte{'0', '0'}
+	var numDigits uint8
+
+	// NOTE:  Do not use range over s to iterate over bytes of the string as
+	// opposed to runes.
+	var b byte
+	for i := range len(s) {
+		b = s[i]
+		switch {
+		case b == ':':
+			switch numDigits {
+			case 0:
+				// Unexpected colon.
+				return append(orig, s...)
+			case 1, 2:
+				res = append(res, current[0], current[1], ':')
+				current = [2]byte{'0', '0'}
+				numDigits = 0
+			default:
+				panic(fmt.Errorf("unexpected number of mac address digits: %d", numDigits))
 			}
+		case isValidMACDigit(b, numDigits):
+			current[0], current[1] = current[1], b
+			numDigits++
+
+			continue
+		default:
+			// Unexpected digit or character.
+			return append(orig, s...)
 		}
-
-		dst, i, ok = appendMACOctet(dst, orig, i)
-		if !ok {
-			return orig
-		}
-
-		octets++
 	}
 
-	if !isValidOctetLen(octets) {
-		return orig
+	if b == ':' {
+		// Unexpected trailing colon.
+		return append(orig, s...)
 	}
 
-	return dst
+	if numDigits > 0 {
+		res = append(res, current[0], current[1])
+	}
+
+	return res
 }
 
-// isValidOctetLen returns true if the number of octets corresponds to a valid
-// MAC address length (6 for EUI-48 or 8 for EUI-64).
-func isValidOctetLen(octets int) (ok bool) {
-	return octets == 6 || octets == 8
+// isValidMACDigit returns true if b is a valid hexadecimal digit for a MAC
+// address octet and the number of digits processed so far is less than 2.
+func isValidMACDigit(b byte, numDigits uint8) (ok bool) {
+	return isHex(b) && numDigits < 2
 }
 
-// appendMACColon appends a colon to dst and returns the next index in orig when
-// octets is less than eight and orig[idx] is a colon.  idx must be a valid
-// index in orig.  ok is false if the separator is missing or the maximum number
-// of octets has been reached.
-func appendMACColon(
-	dst []byte,
-	orig []byte,
-	idx int,
-	octets int,
-) (res []byte, next int, ok bool) {
-	if octets >= 8 || orig[idx] != ':' {
-		return nil, idx, false
-	}
-
-	return append(dst, ':'), idx + 1, true
-}
-
-// appendMACOctet appends the octet starting at start from orig to dst.  It
-// pads a one-character octet with a leading zero and copies a two-character
-// octet as is.  It does not validate hexadecimal digits.  start must be a
-// non-negative offset in orig.  ok is false if the octet is empty or longer
-// than two characters.  next is the index of the next colon or the length of
-// orig.
-func appendMACOctet(
-	dst []byte,
-	orig []byte,
-	start int,
-) (res []byte, next int, ok bool) {
-	i := start
-	for i < len(orig) && orig[i] != ':' {
-		i++
-	}
-
-	switch i - start {
-	case 1:
-		return append(dst, '0', orig[start]), i, true
-	case 2:
-		return append(dst, orig[start], orig[start+1]), i, true
-	default:
-		return nil, i, false
-	}
+// isHex returns true if b is a valid hexadecimal digit.
+func isHex(b byte) (ok bool) {
+	return (b >= '0' && b <= '9') ||
+		(b >= 'a' && b <= 'f') ||
+		(b >= 'A' && b <= 'F')
 }
